@@ -49,11 +49,11 @@ class Config:
 
     # 应用信息
     APP_NAME = "LANSyncBox"
-    APP_VERSION = "R1.2.5.0"
+    APP_VERSION = "R1.2.6.0"
     # 同步逻辑版本号：权限策略快照（PERM_POLICY）加入后必须双端一致，故提升
     SYNC_LOGIC_VERSION = "26.11C3"
     # 序列号：P(历史沿用前缀) + 构建年月 YYMM(发布时手改) + . + 平台字母(自动识别) + H(GitHub 发布源固定)
-    APP_SERIAL_DATE = "2611"
+    APP_SERIAL_DATE = "2612"
     APP_SERIAL = f"P{APP_SERIAL_DATE}.{_PLATFORM_LETTER}H"
     APP_SERIAL_FULL = ".".join(x for x in (APP_NAME, APP_VERSION, APP_SERIAL) if x)
     APP_VERSION_SERIAL = ".".join(x for x in (APP_VERSION, APP_SERIAL) if x)
@@ -84,6 +84,8 @@ class Config:
     TERMS_VERSION = "2026-11-10"
     PRIVACY_VERSION = "2026-11-10"
     ANNOUNCEMENT_URL = "https://lansyncbox.com/announcement/lansyncbox"
+    # 节日日期表：按年份每年一个文件（内容由官网维护，客户端只读）
+    FESTIVAL_URL = "https://lansyncbox.com/festival/{year}"
     # 下载落地页（按语言区分，保持不变）
     GITHUB_RELEASES = f"https://github.com/{GITHUB_REPO}/releases"
     GITEE_RELEASES = f"https://gitee.com/{GITEE_REPO}/releases"
@@ -420,7 +422,9 @@ class UserConfig:
             "default_perm": "rw",
             "room_perm": {},
             "terms_accepted_version": "",
-            "privacy_accepted_version": ""
+            "privacy_accepted_version": "",
+            "festival_enabled": True,
+            "festival_region": "auto"
         }
 
         # 首次加载时尝试从旧路径迁移配置
@@ -573,6 +577,27 @@ class UserConfig:
     def set_language(cls, lang: str):
         """设置语言"""
         cls.set("language", lang)
+
+    @classmethod
+    def get_festival_enabled(cls) -> bool:
+        """是否启用节日装扮（关闭后不拉取、不显示）"""
+        return bool(cls.get("festival_enabled", True))
+
+    @classmethod
+    def set_festival_enabled(cls, enabled: bool):
+        cls.set("festival_enabled", bool(enabled))
+
+    @classmethod
+    def get_festival_region(cls) -> str:
+        """节日地区偏好：auto（跟随语言）/ all / china / united states"""
+        region = cls.get("festival_region", "auto")
+        return region if region in ("auto", "all", "china",
+                                   "united states") else "auto"
+
+    @classmethod
+    def set_festival_region(cls, region: str):
+        if region in ("auto", "all", "china", "united states"):
+            cls.set("festival_region", region)
 
     @classmethod
     def ensure_first_run_language(cls) -> str:

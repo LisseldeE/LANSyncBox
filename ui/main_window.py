@@ -6,6 +6,7 @@ Licensed under the GNU General Public License v3.0.
 import os
 import re
 import threading
+from datetime import date
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QFrame, QSpacerItem, QSizePolicy, QApplication,
@@ -24,6 +25,7 @@ from ui.update_dialog import UpdateDialog
 from utils.update_manager import fetch_manifest, is_newer as is_newer_version
 from ui.settings_dialog import SettingsDialog
 from ui.capsule_notification import CapsuleNotification
+from ui.festival import attach_ornament
 from ui.announcement import fetch_announcement, is_newer
 from ui.announcement_dialog import AnnouncementDialog
 from ui.widgets import AnimatedButton, SnapOutlineButton, BUTTON_STYLES, ClickableLabel
@@ -166,6 +168,8 @@ class MainWindow(QMainWindow):
         self._cache_watcher = None  # 文件系统监控器
         self._cache_refresh_timer = None  # 缓存刷新延迟定时器
         self._announce_capsule = CapsuleNotification()  # 公告提示胶囊
+        self._festival_ornament = None  # 节日挂件（无节日时为 None）
+        self._festival_loader = None  # 节日日期表后台拉取器
         self._announcement = None  # 当前公告 (版本, 各语言正文 dict)，入口按当前语言实时显示
         
         self.init_ui()
@@ -174,6 +178,7 @@ class MainWindow(QMainWindow):
         self._announcement_fetched.connect(self._on_announcement_fetched)
         self._start_auto_update_check()
         self._start_announcement_check()
+        self._init_festival()
 
     def _setup_cache_watcher(self):
         """设置缓存文件夹监控器"""
@@ -297,8 +302,9 @@ class MainWindow(QMainWindow):
         subtitle_label.setStyleSheet("color: #666;")
         main_layout.addWidget(subtitle_label)
         
-        # 分隔线
+        # 分隔线（节日场景以它为锚点，故设置 objectName）
         line = QFrame()
+        line.setObjectName('festival_divider')
         line.setFrameShape(QFrame.HLine)
         line.setFrameShadow(QFrame.Sunken)
         main_layout.addWidget(line)
@@ -392,7 +398,40 @@ class MainWindow(QMainWindow):
         self._version_label.setStyleSheet("color: #999; font-size: 11px;")
         self._version_label.setTextFormat(Qt.RichText)  # 支持HTML格式
         main_layout.addWidget(self._version_label)
-    
+
+
+    # ---------------------------------------------------------------- 节日装饰
+
+    def _init_festival(self):
+        """先按本地缓存挂载，缓存里没有当年数据时再后台拉取。"""
+        if not UserConfig.get_festival_enabled():
+            return
+        self._refresh_festival()
+
+        from utils.festival_schedule import ScheduleLoader, has_year
+        year = date.today().year
+        if has_year(year):
+            return
+        self._festival_loader = ScheduleLoader(self)
+        self._festival_loader.finished.connect(self._on_festival_loaded)
+        self._festival_loader.start(year)
+
+    def _on_festival_loaded(self, ok: bool):
+        if ok:
+            self._refresh_festival()
+
+    def _refresh_festival(self):
+        """按当前日期重新判定：节日过完就移除，进入新区间则挂上。
+
+        从同步界面退回、设置项变更、远程日期表更新后都调用一次。
+        """
+        if self._festival_ornament is not None:
+            self._festival_ornament.deleteLater()
+            self._festival_ornament = None
+        if not UserConfig.get_festival_enabled():
+            return
+        self._festival_ornament = attach_ornament(self, self.centralWidget())
+
     def on_create_room(self):
         """创建房间"""
         dialog = CreateRoomDialog(self)
@@ -504,6 +543,8 @@ class MainWindow(QMainWindow):
         
         # 刷新界面
         self._refresh_ui()
+        # 地区偏好为「默认」时，节日归属跟随语言变化
+        self._refresh_festival()
     
     def on_open_settings(self):
         """打开设置对话框（非模态；缓存被清空时同步刷新主界面缓存占用）"""
@@ -512,6 +553,7 @@ class MainWindow(QMainWindow):
         self._settings_dialog.announcements_toggled.connect(self._on_announcements_toggled)
         self._settings_dialog.drop_zone_toggled.connect(self._on_drop_zone_toggled)
         self._settings_dialog.clean_cache_toggled.connect(self._on_clean_cache_toggled)
+        self._settings_dialog.festival_changed.connect(self._refresh_festival)
         self._settings_dialog.show()
     
     def _get_language_text(self) -> str:
@@ -751,6 +793,9 @@ class MainWindow(QMainWindow):
         """刷新缓存大小后显示主窗口"""
         # 刷新缓存大小显示
         self._refresh_cache_size()
+
+        # 回到主界面时重新核对本地日期：节日过完要当场摘掉挂件
+        self._refresh_festival()
 
         # 显示主窗口
         self.show()

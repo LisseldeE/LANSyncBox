@@ -9,14 +9,16 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QDialog, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QScrollArea, QFrame, QApplication, QMessageBox, QStackedWidget
+    QScrollArea, QFrame, QApplication, QMessageBox, QStackedWidget, QComboBox
 )
 from PySide6.QtCore import Qt, Signal, QRectF, QUrl, QThread
 from PySide6.QtGui import QPainter, QColor, QFont, QPalette, QDesktopServices
 
 from config import Config, UserConfig
 from i18n import I18n
-from ui.widgets import ToggleSwitch, AnimatedButton, BUTTON_STYLES, DeliverySettingsPanel
+from ui.widgets import (
+    ToggleSwitch, AnimatedButton, BUTTON_STYLES, DeliverySettingsPanel,
+)
 from utils.nickname import nickname
 from sync.file_manager import safe_rmtree
 
@@ -200,6 +202,7 @@ class SettingsDialog(QDialog):
     announcements_toggled = Signal(bool)  # 「接收推送公告」开关变化（True=开启）
     drop_zone_toggled = Signal(bool)  # 「屏幕顶部快捷添加」开关变化（True=开启）
     clean_cache_toggled = Signal(bool)  # 「退出房间时清理缓存」开关变化（True=开启）
+    festival_changed = Signal()  # 节日装扮开关或地区偏好变化，通知主窗重建装饰
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -308,8 +311,41 @@ class SettingsDialog(QDialog):
         drop_sw.stateChanged.connect(self.drop_zone_toggled.emit)
         lay.addWidget(drop_row)
 
+        # 子分类「节日装扮」：总开关 + 地区偏好
+        lay.addSpacing(8)
+        lay.addWidget(self._make_section_label(I18n.tr('settings_section_festival')))
+        lay.addWidget(self._make_divider())
+        fest_row, fest_sw = self._make_switch_row(
+            I18n.tr('settings_festival_enabled'),
+            UserConfig.get_festival_enabled(),
+            self._on_festival_switch,
+        )
+        lay.addWidget(fest_row)
+        self._festival_region_row = self._make_choice_row(
+            I18n.tr('settings_festival_region'),
+            [
+                ('auto', I18n.tr('festival_region_auto')),
+                ('all', I18n.tr('festival_region_all')),
+                ('china', I18n.tr('festival_region_china')),
+                ('united states', I18n.tr('festival_region_us')),
+            ],
+            UserConfig.get_festival_region(),
+            self._on_festival_region,
+        )
+        self._festival_region_row.setEnabled(UserConfig.get_festival_enabled())
+        lay.addWidget(self._festival_region_row)
+
         lay.addStretch()
         return page
+
+    def _on_festival_switch(self, checked: bool):
+        UserConfig.set_festival_enabled(checked)
+        self._festival_region_row.setEnabled(checked)
+        self.festival_changed.emit()
+
+    def _on_festival_region(self, region: str):
+        UserConfig.set_festival_region(region)
+        self.festival_changed.emit()
 
     def _build_system_page(self):
         page = QWidget()
@@ -544,6 +580,27 @@ class SettingsDialog(QDialog):
         sw.stateChanged.connect(on_changed)
         lay.addWidget(sw)
         return row, sw
+
+    def _make_choice_row(self, label_text: str, options, current, on_changed):
+        """构建「标签 + stretch + 下拉框」单行，options 为 [(值, 显示文本)]。"""
+        row = QWidget()
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(0, 4, 0, 4)
+        lay.setSpacing(12)
+        lay.addWidget(QLabel(label_text))
+        lay.addStretch()
+
+        combo = QComboBox(row)
+        for value, text in options:
+            combo.addItem(text, value)
+        index = combo.findData(current)
+        if index >= 0:
+            combo.setCurrentIndex(index)
+        combo.setMinimumWidth(120)
+        combo.currentIndexChanged.connect(
+            lambda _i: on_changed(combo.currentData()))
+        lay.addWidget(combo)
+        return row
 
     def set_clean_cache_enabled(self, enabled: bool):
         """同步界面开关变化时回填设置里的开关，避免两处状态不一致"""
