@@ -654,7 +654,7 @@ class DragonBoatScene(QWidget):
     # ---------------------------------------------------------- 几何
 
     def _divider_rect(self) -> QRectF:
-        top_left = self._divider.mapTo(self._host, QPoint(0, 0))
+        top_left = self.mapFromGlobal(self._divider.mapToGlobal(QPoint(0, 0)))
         return QRectF(top_left.x(), top_left.y(),
                       self._divider.width(), self._divider.height())
 

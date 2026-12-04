@@ -10,14 +10,15 @@ from PySide6.QtWidgets import (
     QGraphicsOpacityEffect, QApplication, QListWidgetItem,
     QSizePolicy
 )
-from PySide6.QtCore import Qt, Signal, QTimer, QPropertyAnimation, QByteArray, QEventLoop, QSize, QPoint
-from PySide6.QtGui import QFont, QValidator, QKeyEvent, QShowEvent, QColor, QPalette, QPainter, QPen
+from PySide6.QtCore import Qt, Signal, QTimer, QPropertyAnimation, QByteArray, QEventLoop, QSize, QPoint, QUrl
+from PySide6.QtGui import (QFont, QValidator, QKeyEvent, QShowEvent, QColor, QPalette, QPainter, QPen,
+                           QDesktopServices)
 
 from i18n import I18n
 from config import Config, UserConfig
 from network.discovery import RoomDiscovery, TcpRoomProbe
 from network.client import SyncClient
-from ui.widgets import AnimatedButton, SnapOutlineButton, BUTTON_STYLES, UnderlineEdit
+from ui.widgets import AnimatedButton, SnapOutlineButton, BUTTON_STYLES, UnderlineEdit, ClickableLabel
 from ui.loading_animation import PageLoader, LoaderState
 from ui.smooth_scroll import SmoothScrollList
 
@@ -587,6 +588,14 @@ class JoinRoomDialog(QDialog):
         self.legend_help_btn.hover_in.connect(self._show_legend_popup)
         self.legend_popup = self._build_legend_popup()
         button_layout.addWidget(self.legend_help_btn)
+
+        # 左下角求助入口：文字链，跳转在线文档的故障排查章节
+        self.trouble_link = ClickableLabel(I18n.tr('join_trouble'), self,
+                                           normal_color='#868e96',
+                                           hover_color='#339af0')
+        self.trouble_link.set_click_callback(
+            lambda _=None: QDesktopServices.openUrl(QUrl(Config.DOCS_TROUBLE_URL)))
+        button_layout.addWidget(self.trouble_link)
 
         button_layout.addStretch()  # 弹性空间，让按钮靠右
         button_layout.addWidget(self.connect_btn)

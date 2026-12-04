@@ -153,6 +153,7 @@ class I18n:
             "legend_history_offline": "历史离线",
             "legend_incompatible": "不可加入",
             "room_version_incompatible_tip": "版本不兼容（对方 {versions}，本机 {mine}），需升级后加入",
+            "join_trouble": "遇到问题？",
 
             # 同步界面
             "host_mode": "主机端",
@@ -607,6 +608,7 @@ class I18n:
             "legend_history_offline": "History Offline",
             "legend_incompatible": "Not Joinable",
             "room_version_incompatible_tip": "Incompatible version (peer {versions}, local {mine}); upgrade required to join",
+            "join_trouble": "Having trouble?",
 
             # Sync window
             "host_mode": "Host",

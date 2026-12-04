@@ -80,6 +80,8 @@ class Config:
     # 用户协议与隐私政策（官网托管页面）
     TERMS_URL = "https://lansyncbox.com/terms"
     PRIVACY_URL = "https://lansyncbox.com/privacy"
+    # 在线文档：加入房间遇到问题时的排查入口
+    DOCS_TROUBLE_URL = "https://docs.lansyncbox.com/#trouble"
     # 条款版本号：协议内容有实质变更时同步修改（客户端据此判断是否需要重新确认）
     TERMS_VERSION = "2026-11-10"
     PRIVACY_VERSION = "2026-11-10"
