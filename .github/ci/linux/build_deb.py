@@ -33,7 +33,9 @@ def build(args) -> None:
 
         bin_dir = staging / "usr/bin"
         bin_dir.mkdir(parents=True)
-        (bin_dir / args.package).symlink_to(f"{INSTALL_ROOT}/{args.package}")
+        # 注意目标是目录里的可执行文件，不能指向目录本身，否则从菜单启动会失败
+        (bin_dir / args.package).symlink_to(
+            f"{INSTALL_ROOT}/{args.package}/{args.package}")
 
         apps_dir = staging / "usr/share/applications"
         apps_dir.mkdir(parents=True)
@@ -41,16 +43,38 @@ def build(args) -> None:
             "[Desktop Entry]\n"
             "Type=Application\n"
             f"Name={args.app_name}\n"
+            "Comment=LAN File Sync Tool\n"
             f"Exec=/usr/bin/{args.package}\n"
             f"Icon={args.package}\n"
             "Terminal=false\n"
-            "Categories=Utility;Network;\n",
+            "Categories=Network;FileTransfer;Utility;\n"
+            "StartupNotify=true\n"
+            # 与 Qt 窗口的 WM_CLASS 对应（Qt 取 applicationName），否则 X11
+            # 下任务栏/Dock 无法关联桌面入口，只能显示默认图标
+            f"StartupWMClass={args.app_name}\n",
             encoding="utf-8",
         )
 
         icon_dir = staging / "usr/share/icons/hicolor/256x256/apps"
         icon_dir.mkdir(parents=True)
         shutil.copy2(icon, icon_dir / f"{args.package}.png")
+
+        # 安装/卸载后刷新图标缓存与桌面数据库：仅装文件不刷缓存时，
+        # 已运行的桌面环境可能继续显示旧主题缓存里的空白/通用图标
+        cache_refresh = (
+            "#!/bin/sh\n"
+            "set -e\n"
+            "if command -v update-icon-caches >/dev/null 2>&1; then\n"
+            "    update-icon-caches /usr/share/icons/hicolor || true\n"
+            "fi\n"
+            "if command -v update-desktop-database >/dev/null 2>&1; then\n"
+            "    update-desktop-database -q /usr/share/applications || true\n"
+            "fi\n"
+            "if command -v gtk-update-icon-cache >/dev/null 2>&1; then\n"
+            "    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true\n"
+            "fi\n"
+            "exit 0\n"
+        )
 
         # 用 lstat 且跳过符号链接：否则链接会按目标大小重复计入 Installed-Size
         installed_size = sum(f.lstat().st_size for f in staging.rglob("*")
@@ -70,6 +94,10 @@ def build(args) -> None:
             " Real-time file synchronization over local network.\n",
             encoding="utf-8",
         )
+        for script_name in ("postinst", "postrm"):
+            script = debian / script_name
+            script.write_text(cache_refresh, encoding="utf-8")
+            script.chmod(0o755)
 
         output.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
