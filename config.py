@@ -84,7 +84,7 @@ class Config:
     DOCS_TROUBLE_URL = "https://docs.lansyncbox.com/#trouble"
     # 条款版本号：协议内容有实质变更时同步修改（客户端据此判断是否需要重新确认）
     TERMS_VERSION = "2026-11-10"
-    PRIVACY_VERSION = "2026-11-10"
+    PRIVACY_VERSION = "2026-12-04"
     ANNOUNCEMENT_URL = "https://lansyncbox.com/announcement/lansyncbox"
     # 节日日期表：按年份每年一个文件（内容由官网维护，客户端只读）
     FESTIVAL_URL = "https://lansyncbox.com/festival/{year}"
