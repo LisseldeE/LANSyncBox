@@ -56,19 +56,16 @@ class _CacheClearWorker(QThread):
         self._discard_db = discard_db
 
     def run(self):
+        # 先失效房间库：库残留而目录被清空，重入同房间会被判成本地全量删除
+        if self._discard_db:
+            from sync import room_instance as room_inst
+            db_path = room_inst.room_db_path(self._path.name)
+            if not room_inst.discard_room_db(db_path):
+                return
         try:
             safe_rmtree(str(self._path))
         except Exception:
             pass
-        # 缓存目录清除后同步删除该房间的库：否则 db 会一直遗留，
-        # 下次以同一房间号加入时可能判定为「同号旧缓存」。
-        # 网页上传缓存不属于房间，跳过这一步。
-        if self._discard_db:
-            try:
-                from sync import room_instance as room_inst
-                room_inst.discard_room_db(room_inst.room_db_path(self._path.name))
-            except Exception:
-                pass
         self.cleared.emit(self._path.name)
 
 

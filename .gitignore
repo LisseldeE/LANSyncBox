@@ -1,7 +1,7 @@
 __pycache__/
 .idea/
 .vs/
-.md/
+docs/
 output/
 nuitka/
 SyncFolder/

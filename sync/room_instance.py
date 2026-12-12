@@ -130,15 +130,15 @@ def discard_room_db(db_path: str) -> bool:
 
 
 def clear_room_cache(room_folder, db_path: str) -> bool:
-    """先清空房间目录，全部成功后才删除房间 db；失败保留 db。
-
-    房间目录可能包含从只读源同步来的文件/目录，Windows 下直接
-    shutil.rmtree 会因 ReadOnly 属性失败；改用 safe_rmtree 清属性后重试。
-    """
+    """先删房间库，删成功才清空房间目录；库删不掉则磁盘原样保留。"""
+    # 库是「哪些文件存在」的唯一声明：必须先失效再删文件，否则库残留会把
+    # 全目录缺失判成本地删除并广播墓碑，删掉其它端的文件。
+    if not discard_room_db(db_path):
+        return False
     folder = str(room_folder)
     try:
         if os.path.isdir(folder):
-            safe_rmtree(folder)
+            safe_rmtree(folder)   # 房间可能含只读文件，清属性后重试
             os.makedirs(folder, exist_ok=True)
         elif os.path.exists(folder):
             os.remove(folder)
@@ -146,4 +146,4 @@ def clear_room_cache(room_folder, db_path: str) -> bool:
     except OSError as exc:
         print(f"清理房间目录失败 {folder}: {exc}")
         return False
-    return discard_room_db(db_path)
+    return True
