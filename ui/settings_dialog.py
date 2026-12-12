@@ -61,6 +61,7 @@ class _CacheClearWorker(QThread):
             from sync import room_instance as room_inst
             db_path = room_inst.room_db_path(self._path.name)
             if not room_inst.discard_room_db(db_path):
+                self.cleared.emit(self._path.name)
                 return
         try:
             safe_rmtree(str(self._path))
