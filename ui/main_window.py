@@ -12,7 +12,9 @@ from PySide6.QtWidgets import (
     QPushButton, QLabel, QFrame, QSpacerItem, QSizePolicy, QApplication,
     QMessageBox
 )
-from PySide6.QtCore import Qt, QSize, Signal, QFileSystemWatcher, QTimer, QRectF, QUrl
+from PySide6.QtCore import (Qt, QSize, Signal, QFileSystemWatcher, QTimer,
+                            QRectF, QUrl, QVariantAnimation,
+                            QEasingCurve)
 from PySide6.QtGui import QFont, QPainter, QPixmap, QColor, QPalette, QDesktopServices
 from PySide6.QtSvg import QSvgRenderer
 
@@ -26,6 +28,7 @@ from utils.update_manager import fetch_manifest, is_newer as is_newer_version
 from ui.settings_dialog import SettingsDialog
 from ui.capsule_notification import CapsuleNotification
 from ui.festival import attach_ornament
+from utils.storage_migration import StorageMigrationController
 from ui.announcement import fetch_announcement, is_newer
 from ui.announcement_dialog import AnnouncementDialog
 from ui.widgets import AnimatedButton, SnapOutlineButton, BUTTON_STYLES, ClickableLabel
@@ -157,8 +160,6 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        # 同步目录提示文件：每次启动检查并补建（本地文件，不参与同步）
-        Config.ensure_sync_notices()
         self._sync_window = None  # 保持同步窗口引用
         self._settings_dialog = None  # 设置对话框引用（非模态需持有防 GC）
         self._version_label = None  # 版本和缓存信息标签
@@ -170,15 +171,111 @@ class MainWindow(QMainWindow):
         self._announce_capsule = CapsuleNotification()  # 公告提示胶囊
         self._festival_ornament = None  # 节日挂件（无节日时为 None）
         self._festival_loader = None  # 节日日期表后台拉取器
+        self._storage_migration = StorageMigrationController(self)  # 跨界面共享迁移
         self._announcement = None  # 当前公告 (版本, 各语言正文 dict)，入口按当前语言实时显示
+        self._storage_wizard = None  # 存储位置向导页（盖在主界面上）
         
         self.init_ui()
-        self._setup_cache_watcher()
         self._update_fetched.connect(self._on_update_fetched)
         self._announcement_fetched.connect(self._on_announcement_fetched)
+        self._storage_migration.succeeded.connect(self._on_storage_migration_succeeded)
         self._start_auto_update_check()
         self._start_announcement_check()
         self._init_festival()
+        self._init_storage_layer()
+
+    # ---------------------------------------------------------------- 存储位置
+
+    def _init_storage_layer(self):
+        """启动存储层：需要选择位置时先盖向导，完成后再启用缓存监听。"""
+        if Config.ENABLE_CHECK_UPDATE and not UserConfig.is_storage_wizard_done():
+            from ui.storage_wizard import StorageWizard
+            self._storage_wizard = StorageWizard(
+                self, controller=self._storage_migration)
+            self._storage_wizard.completed.connect(self._on_storage_chosen)
+            self._storage_wizard.setGeometry(self.rect())
+            self._storage_wizard.raise_()
+            self._storage_wizard.show()
+            # 向导期间禁用下方主界面，避免焦点/快捷键穿透
+            self.centralWidget().setEnabled(False)
+        else:
+            self._apply_storage_paths()
+
+    def _apply_storage_paths(self):
+        """按当前存储根目录启用提示文件、缓存监听与缓存统计。"""
+        Config.ensure_sync_notices()
+        self._setup_cache_watcher()
+        self._refresh_cache_size()
+
+    def _on_storage_migration_succeeded(self, _root: str):
+        """设置页发起迁移成功：立即把缓存监听与统计切到新位置。
+
+        首次启动的向导成功时不在这里处理，由 _on_storage_chosen 在滑动动画
+        结束后统一应用。
+        """
+        if self._storage_wizard is None:
+            self._apply_storage_paths()
+
+    def _on_storage_chosen(self, _root: str):
+        """向导完成：先做划出动画，动画结束后再建立缓存监听与统计。
+
+        目录刚迁移完可能有很多文件，缓存统计与 watcher 注册放到动画之后，
+        避免过渡动画开始前卡一下。
+        """
+        central = self.centralWidget()
+        central.setEnabled(True)
+        page = self._storage_wizard
+        self._storage_wizard = None
+        if page is None:
+            self._apply_storage_paths()
+            return
+
+        origin = central.pos()
+        width = self.width()
+        central.move(origin.x() + width, origin.y())
+
+        anim = QVariantAnimation(self)
+        anim.setDuration(280)
+        anim.setEasingCurve(QEasingCurve.OutCubic)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+
+        def _apply(value):
+            t = float(value)
+            page.move(int(-width * t), 0)
+            central.move(origin.x() + int(width * (1.0 - t)), origin.y())
+
+        def _done():
+            central.move(origin)
+            page.deleteLater()
+            self._storage_anim = None
+            self._apply_storage_paths()
+
+        anim.valueChanged.connect(_apply)
+        anim.finished.connect(_done)
+        self._storage_anim = anim
+        anim.start(QVariantAnimation.DeleteWhenStopped)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._storage_wizard is not None:
+            self._storage_wizard.setGeometry(self.rect())
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._storage_wizard is not None:
+            self._storage_wizard.setGeometry(self.rect())
+            self._storage_wizard.raise_()
+
+    def closeEvent(self, event):
+        # 迁移进行中不允许关闭，避免线程仍在写盘时进程退出
+        if self._storage_migration.is_busy():
+            event.ignore()
+            return
+        if self._storage_wizard is not None and self._storage_wizard.is_busy():
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def _setup_cache_watcher(self):
         """设置缓存文件夹监控器"""
@@ -388,8 +485,10 @@ class MainWindow(QMainWindow):
 
         main_layout.addLayout(bottom_layout)
 
-        # 版本和缓存信息
-        cache_size = Config.get_cache_size()
+        # 版本和缓存信息（向导未完成时不触碰存储目录，完成后再刷新）
+        pending_storage = (Config.ENABLE_CHECK_UPDATE
+                           and not UserConfig.is_storage_wizard_done())
+        cache_size = 0 if pending_storage else Config.get_cache_size()
         cache_size_str = self._format_size(cache_size)
         cache_color = self._get_cache_color(cache_size)
         version_text = f"{I18n.tr('about_version', version=Config.APP_VERSION)}  |  <span style='color: {cache_color};'>{I18n.tr('cache_size', size=cache_size_str)}</span>"
@@ -548,8 +647,10 @@ class MainWindow(QMainWindow):
     
     def on_open_settings(self):
         """打开设置对话框（非模态；缓存被清空时同步刷新主界面缓存占用）"""
-        self._settings_dialog = SettingsDialog(self)
+        self._settings_dialog = SettingsDialog(
+            self, storage_controller=self._storage_migration)
         self._settings_dialog.cache_changed.connect(self._refresh_cache_size)
+        self._settings_dialog.storage_changed.connect(self._apply_storage_paths)
         self._settings_dialog.announcements_toggled.connect(self._on_announcements_toggled)
         self._settings_dialog.drop_zone_toggled.connect(self._on_drop_zone_toggled)
         self._settings_dialog.clean_cache_toggled.connect(self._on_clean_cache_toggled)
@@ -783,7 +884,10 @@ class MainWindow(QMainWindow):
     def _refresh_cache_size(self):
         """刷新缓存大小显示"""
         if self._version_label:
-            cache_size = Config.get_cache_size()
+            try:
+                cache_size = Config.get_cache_size()
+            except OSError:
+                cache_size = 0  # 自定义目录暂时不可写时不要让主窗口构造失败
             cache_size_str = self._format_size(cache_size)
             cache_color = self._get_cache_color(cache_size)
             version_text = f"{I18n.tr('about_version', version=Config.APP_VERSION)}  |  <span style='color: {cache_color};'>{I18n.tr('cache_size', size=cache_size_str)}</span>"

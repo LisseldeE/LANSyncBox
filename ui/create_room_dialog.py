@@ -160,8 +160,8 @@ class CreateRoomDialog(QDialog):
         folder_layout.addWidget(folder_label)
 
         # 显示预期路径（不创建文件夹，避免闪烁）
-        # 使用 Config.get_data_dir_path_only() 确保路径逻辑一致性
-        expected_path = Config.get_data_dir_path_only() / Config.SYNC_FOLDER_NAME
+        # 使用缓存根目录，自定义存储位置时与向导选择保持一致
+        expected_path = Config.get_storage_root_path_only() / Config.SYNC_FOLDER_NAME
 
         self.folder_path_label = QLabel(str(expected_path))
         self.folder_path_label.setWordWrap(True)
@@ -227,7 +227,7 @@ class CreateRoomDialog(QDialog):
         由 on_create 兜底落盘。
         """
         try:
-            if not Config.get_data_dir_path_only().exists():
+            if not Config.get_storage_root_path_only().exists():
                 return
             code = self.room_code_display.get_room_code()
             if code and code.isdigit() and len(code) == 6:

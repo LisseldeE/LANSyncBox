@@ -9,7 +9,8 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QDialog, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QScrollArea, QFrame, QApplication, QMessageBox, QStackedWidget, QComboBox
+    QScrollArea, QFrame, QApplication, QMessageBox, QStackedWidget, QComboBox,
+    QProgressBar,
 )
 from PySide6.QtCore import Qt, Signal, QRectF, QUrl, QThread
 from PySide6.QtGui import QPainter, QColor, QFont, QPalette, QDesktopServices
@@ -21,6 +22,8 @@ from ui.widgets import (
 )
 from utils.nickname import nickname
 from sync.file_manager import safe_rmtree
+from ui.storage_wizard import StorageWizardDialog
+from utils.storage_migration import FAIL_NO_SPACE
 
 
 def _is_dark(widget=None) -> bool:
@@ -193,16 +196,17 @@ class SettingsDialog(QDialog):
     - 系统：接收推送公告、新公告通过胶囊栏显示
     - 缓存：列出 SyncFolder 下全部一级子目录（排除 preview，含空目录与
       非房间号干扰目录），每项显示名称/占用/「清空」按钮（删除整个目录），
-      右上角「管理文件夹」按钮打开 SyncFolder
+      右上角「缓存位置」打开位置向导、「管理文件夹」打开 SyncFolder
     """
 
     cache_changed = Signal()  # 缓存目录被清空，通知主窗刷新缓存占用
+    storage_changed = Signal()  # 缓存位置变化（无迁移的快速切换），通知主窗重设监听
     announcements_toggled = Signal(bool)  # 「接收推送公告」开关变化（True=开启）
     drop_zone_toggled = Signal(bool)  # 「屏幕顶部快捷添加」开关变化（True=开启）
     clean_cache_toggled = Signal(bool)  # 「退出房间时清理缓存」开关变化（True=开启）
     festival_changed = Signal()  # 节日装扮开关或地区偏好变化，通知主窗重建装饰
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, storage_controller=None):
         super().__init__(parent)
         self.setWindowTitle(I18n.tr('settings'))
         # 非模态面板：带系统关闭按钮，不阻塞主窗口
@@ -229,8 +233,15 @@ class SettingsDialog(QDialog):
         self._clear_workers = []       # 持有后台删除线程引用
         self._clearing = set()         # 正在后台删除的目录名
         self._trust_rows_layout = None # 信任设备列表容器
+        self._storage_controller = storage_controller
+        self._storage_dialog = None     # 「缓存位置」弹窗（非模态）
+        self._storage_progress = None
+        self._storage_status = None
+        self._storage_path_label = None
+        self._storage_status_error = False
 
         self._init_ui()
+        self._connect_storage_controller()
         self._setup_cache_watcher()
         self._rebuild_cache_rows()
         self._rebuild_trust_rows()
@@ -406,10 +417,20 @@ class SettingsDialog(QDialog):
         sec_label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         top.addWidget(sec_label)
         top.addStretch()
-        # 右侧「管理文件夹」：可点击文字，与标题同为 11px 且顶部对齐，
-        # 避免按钮内边距造成文字低于标题
+        # 右侧「缓存位置」「管理文件夹」：可点击文字，与标题同为 11px 且顶部对齐
         dark = _is_dark(self)
         link_color = '#4dabf7' if dark else '#228be6'
+        storage_link = QLabel(
+            f'<a href="storage" style="color: {link_color};'
+            f' text-decoration: none;">{I18n.tr("settings_storage_location")}</a>')
+        storage_link.setTextFormat(Qt.RichText)
+        storage_link.setTextInteractionFlags(Qt.LinksAccessibleByMouse)
+        storage_link.setCursor(Qt.PointingHandCursor)
+        storage_link.setStyleSheet('font-size: 11px;')
+        storage_link.linkActivated.connect(lambda _href: self._on_change_storage_location())
+        top.addWidget(storage_link, 0, Qt.AlignTop)
+        top.addSpacing(10)
+        self._storage_link = storage_link
         manage_link = QLabel(
             f'<a href="manage" style="color: {link_color};'
             f' text-decoration: none;">{I18n.tr("settings_manage_folders")}</a>')
@@ -421,6 +442,42 @@ class SettingsDialog(QDialog):
         top.addWidget(manage_link, 0, Qt.AlignTop)
         lay.addLayout(top)
         lay.addWidget(self._make_divider())
+
+        # 缓存位置：显示当前目录，迁移进行中在下方显示进度条
+        storage_row = QWidget()
+        storage_lay = QVBoxLayout(storage_row)
+        storage_lay.setContentsMargins(0, 0, 0, 0)
+        storage_lay.setSpacing(5)
+        storage_title = QLabel(I18n.tr('settings_storage_current'))
+        storage_title.setStyleSheet('font-size: 12px;')
+        storage_lay.addWidget(storage_title)
+        self._storage_path_label = QLabel()
+        self._storage_path_label.setStyleSheet('font-size: 11px; color: #868e96;')
+        storage_lay.addWidget(self._storage_path_label)
+        self._storage_progress = QProgressBar()
+        self._storage_progress.setRange(0, 1000)
+        self._storage_progress.setValue(0)
+        self._storage_progress.setTextVisible(False)
+        self._storage_progress.setFixedHeight(6)
+        self._storage_progress.setStyleSheet("""
+            QProgressBar {
+                border: none;
+                border-radius: 3px;
+                background-color: rgba(127, 127, 127, 55);
+            }
+            QProgressBar::chunk {
+                border-radius: 3px;
+                background-color: #339af0;
+            }
+        """)
+        self._storage_progress.setVisible(False)
+        storage_lay.addWidget(self._storage_progress)
+        self._storage_status = QLabel('')
+        self._storage_status.setWordWrap(True)
+        self._storage_status.setStyleSheet('font-size: 11px; color: #868e96;')
+        self._storage_status.setVisible(False)
+        storage_lay.addWidget(self._storage_status)
+        lay.addWidget(storage_row)
 
         # 退出房间时清理缓存（与同步界面底部开关共用同一份配置）
         clean_row, self._clean_cache_switch = self._make_switch_row(
@@ -809,6 +866,111 @@ class SettingsDialog(QDialog):
         url = QUrl.fromLocalFile(str(sync_folder))
         if not QDesktopServices.openUrl(url):
             QMessageBox.warning(self, I18n.tr('manage_cache'), I18n.tr('manage_cache_error'))
+
+    # ---------- 缓存位置 ----------
+
+    def _connect_storage_controller(self):
+        self._update_storage_path_label()
+        c = self._storage_controller
+        if c is None:
+            return
+        c.busy_changed.connect(self._on_storage_busy)
+        c.scanned.connect(self._on_storage_scanned)
+        c.progress.connect(self._on_storage_progress)
+        c.succeeded.connect(self._on_storage_succeeded)
+        c.failed.connect(self._on_storage_failed)
+        # 设置页在迁移途中被重新打开：直接恢复进度显示
+        if c.is_busy():
+            self._on_storage_busy(True)
+            done, total = c.last_progress()
+            self._on_storage_progress(done, total)
+
+    def _update_storage_path_label(self):
+        text = str(Config.get_storage_root_path_only())
+        self._storage_path_label.setToolTip(text)
+        fm = self._storage_path_label.fontMetrics()
+        self._storage_path_label.setText(fm.elidedText(text, Qt.ElideMiddle, 210))
+
+    def _set_storage_status(self, text: str, error: bool = False):
+        self._storage_status.setText(text)
+        self._storage_status.setStyleSheet(
+            f"font-size: 11px; color: {'#e03131' if error else '#868e96'};")
+        self._storage_status.setVisible(bool(text))
+        self._storage_status_error = error
+
+    def _on_change_storage_location(self):
+        if self._storage_controller is None:
+            return
+        if self._storage_controller.is_busy():
+            if self._storage_dialog is not None:
+                self._storage_dialog.show()
+                self._storage_dialog.raise_()
+                self._storage_dialog.activateWindow()
+            return
+        if self._storage_dialog is None:
+            self._storage_dialog = StorageWizardDialog(self._storage_controller, self)
+            self._storage_dialog.finished.connect(self._on_storage_dialog_finished)
+        self._storage_dialog.show()
+        self._storage_dialog.raise_()
+        self._storage_dialog.activateWindow()
+
+    def _on_storage_dialog_finished(self, _result: int):
+        dlg = self._storage_dialog
+        if dlg is None:
+            return
+        # 迁移中关闭：保留隐藏窗口（迁移与进度都还在），设置页继续显示进度
+        if self._storage_controller is not None and self._storage_controller.is_busy():
+            return
+        # 无数据、直接切换位置时控制器不会发成功信号，这里补一次刷新
+        wizard = getattr(dlg, 'wizard', None)
+        if wizard is not None and wizard._done and not wizard._migrated:
+            self._update_storage_path_label()
+            self._refresh_watcher()
+            self._rebuild_cache_rows()
+            self.storage_changed.emit()
+        dlg.deleteLater()
+        self._storage_dialog = None
+
+    def _on_storage_busy(self, busy: bool):
+        self._storage_progress.setVisible(busy)
+        if busy:
+            self._storage_progress.setRange(0, 0)  # 等待统计时的不确定进度
+            self._set_storage_status(I18n.tr('settings_storage_migrating'))
+        else:
+            if not getattr(self, '_storage_status_error', False):
+                self._set_storage_status("")
+            self._update_storage_path_label()
+
+    def _on_storage_scanned(self, total: int):
+        if total <= 0:
+            self._storage_progress.setRange(0, 0)
+            return
+        self._storage_progress.setRange(0, 1000)
+        self._on_storage_progress(0, total)
+
+    def _on_storage_progress(self, done: int, total: int):
+        if total > 0:
+            self._storage_progress.setRange(0, 1000)
+            self._storage_progress.setValue(min(1000, int(done * 1000 / total)))
+            self._set_storage_status(
+                f"{I18n.tr('settings_storage_migrating')}  "
+                f"{self._format_size(done)} / {self._format_size(total)}")
+        else:
+            self._set_storage_status(I18n.tr('settings_storage_migrating'))
+
+    def _on_storage_succeeded(self, _root: str):
+        self._storage_progress.setVisible(False)
+        self._set_storage_status("")
+        self._update_storage_path_label()
+        self._refresh_watcher()
+        self._rebuild_cache_rows()
+        self.cache_changed.emit()
+
+    def _on_storage_failed(self, code: str):
+        self._storage_progress.setVisible(False)
+        message = I18n.tr('storage_wizard_no_space') if code == FAIL_NO_SPACE \
+            else I18n.tr('storage_wizard_migrate_failed', error=code)
+        self._set_storage_status(message, error=True)
 
     @staticmethod
     def _format_size(size_bytes: int) -> str:

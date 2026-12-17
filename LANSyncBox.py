@@ -104,12 +104,16 @@ def main():
         except Exception:
             pass  # 静默失败，不影响程序启动
 
-        # 清理更新缓存（上次下载完成但未安装的安装包，避免长期占用空间）
-        try:
-            from utils.update_manager import clear_cache
-            clear_cache()
-        except Exception:
-            pass  # 静默失败，不影响程序启动
+        # 清理更新缓存（上次下载完成但未安装的安装包，避免长期占用空间）。
+        # 仅在不会弹出存储位置向导时执行，避免首次启动提前创建默认目录。
+        storage_wizard_pending = (Config.ENABLE_CHECK_UPDATE
+                                  and not UserConfig.is_storage_wizard_done())
+        if not storage_wizard_pending:
+            try:
+                from utils.update_manager import clear_cache
+                clear_cache()
+            except Exception:
+                pass  # 静默失败，不影响程序启动
 
     # 设置AppUserModelID（必须在QApplication创建之前）
     # 用带点的稳定标识，避免 Windows 把本进程当成 python.exe 分组/取图标
@@ -180,7 +184,7 @@ def main():
         if EulaDialog().exec() != QDialog.Accepted:
             return 0
 
-    # 创建主窗口
+    # 创建主窗口（存储位置向导由主窗口内部作为首屏承载）
     window = MainWindow()
     if os.path.exists(icon_path):
         window.setWindowIcon(QIcon(icon_path))

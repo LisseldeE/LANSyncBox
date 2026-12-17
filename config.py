@@ -202,24 +202,51 @@ class Config:
         return Config.get_real_appdata()  # 已经是用户主目录下的LANSyncBox文件夹
 
     @staticmethod
+    def get_storage_root_path_only() -> Path:
+        """同步缓存根目录（不创建文件夹）。
+
+        用户选择自定义位置时为 <所选目录>/LANSyncBox_Files；未选择或当前
+        版本不提供配置向导（微软商店版）时，沿用用户主目录下的 LANSyncBox。
+        """
+        if Config.ENABLE_CHECK_UPDATE:
+            custom = UserConfig.get_storage_root()
+            if custom:
+                path = Path(custom)
+                if path.is_absolute():
+                    return path
+        return Config.get_real_appdata()
+
+    @staticmethod
+    def get_storage_root() -> Path:
+        """同步缓存根目录（确保存在）。
+
+        自定义位置由向导在用户选择时实测可写后才写入配置，这里不再回退到
+        默认位置：位置失效时宁可让调用方报错，也不能把数据悄悄写回旧目录。
+        """
+        root = Config.get_storage_root_path_only()
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+
+    @staticmethod
     def get_updates_dir() -> Path:
-        """更新缓存目录（配置目录/updates）：存放下载的安装包与续传临时文件。
+        """更新缓存目录（缓存根目录/updates）：存放下载的安装包与续传临时文件。
 
         测试可用 LANSYNCBOX_UPDATES_DIR 环境变量隔离，避免污染真实缓存。
         """
         override = os.environ.get('LANSYNCBOX_UPDATES_DIR')
-        directory = Path(override) if override else Config.get_data_dir() / 'updates'
+        directory = Path(override) if override else Config.get_storage_root() / 'updates'
         directory.mkdir(parents=True, exist_ok=True)
         return directory
 
     @staticmethod
     def get_web_cache_dir() -> Path:
-        """网页上传临时缓存目录（配置目录/web-cache）。
+        """网页上传临时缓存目录（缓存根目录/web-cache）。
 
         上传中的文件先落在这里，收完再移入房间目录；进程崩溃或连接中断
         留下的 .part 也在这里，由服务启动、进入房间或设置页手动清理。
+        与同步目录同属一个缓存根目录，跨盘复制退化为同盘原子替换。
         """
-        return Config.get_data_dir() / 'web-cache'
+        return Config.get_storage_root() / 'web-cache'
 
     @staticmethod
     def get_downloads_folder() -> Path:
@@ -264,13 +291,15 @@ class Config:
     @staticmethod
     def get_sync_folder() -> Path:
         """
-        获取同步文件夹路径（位于用户主目录\\LANSyncBox\\SyncFolder）
-        """
-        # 使用用户主目录下的LANSyncBox作为基础路径
-        data_dir = Config.get_data_dir()
+        获取同步文件夹路径（缓存根目录/SyncFolder）
 
-        # 同步文件夹位于: C:\\Users\\<用户>\\LANSyncBox\\SyncFolder
-        sync_folder = data_dir / Config.SYNC_FOLDER_NAME
+        缓存根目录默认是用户主目录下的 LANSyncBox；用户选择自定义位置后
+        为 <所选目录>/LANSyncBox_Files。
+        """
+        storage_root = Config.get_storage_root()
+
+        # 默认: C:\\Users\\<用户>\\LANSyncBox\\SyncFolder
+        sync_folder = storage_root / Config.SYNC_FOLDER_NAME
         sync_folder.mkdir(parents=True, exist_ok=True)
 
         return sync_folder
@@ -360,7 +389,7 @@ class Config:
                 # 遍历失败时继续统计网页缓存
                 pass
 
-        # 网页上传缓存（配置目录/web-cache）：崩溃残留在清理前也算占用
+        # 网页上传缓存（缓存根目录/web-cache）：崩溃残留在清理前也算占用
         web_cache = Config.get_web_cache_dir()
         if web_cache.is_dir():
             try:
@@ -426,7 +455,12 @@ class UserConfig:
             "terms_accepted_version": "",
             "privacy_accepted_version": "",
             "festival_enabled": True,
-            "festival_region": "auto"
+            "festival_region": "auto",
+            # 同步/更新缓存的根目录；空串表示默认（用户主目录下的 LANSyncBox）
+            "storage_root": "",
+            # 存储位置向导是否已完成：与 storage_root 分开记录，避免向导被
+            # 意外跳过时把空路径当成有效选择
+            "storage_wizard_done": False
         }
 
         # 首次加载时尝试从旧路径迁移配置
@@ -517,6 +551,26 @@ class UserConfig:
         perms = dict(data.get("room_perm", {}) or {})
         perms[room_code] = perm
         data["room_perm"] = perms
+        cls.save()
+
+    # ---------------------------------------------------------- 存储位置
+
+    @classmethod
+    def get_storage_root(cls) -> str:
+        """自定义同步缓存根目录；空串表示使用默认位置。"""
+        return str(cls.get("storage_root", "") or "")
+
+    @classmethod
+    def is_storage_wizard_done(cls) -> bool:
+        """存储位置向导是否已完成（未完成时启动会再次弹出）。"""
+        return bool(cls.get("storage_wizard_done", False))
+
+    @classmethod
+    def complete_storage_wizard(cls, root: str):
+        """一次性写入向导结果：根目录与完成标记，避免两次落盘。"""
+        data = cls.load()
+        data["storage_root"] = str(root or "")
+        data["storage_wizard_done"] = True
         cls.save()
 
     # 房间密码属性：仅内存持有（房间会话属性，随进程存亡），只存 SHA256 摘要不存明文、

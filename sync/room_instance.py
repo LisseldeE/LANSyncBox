@@ -25,8 +25,8 @@ CREATE TABLE IF NOT EXISTS meta (
 
 
 def room_db_path(room_code: str, base_dir: str = None) -> str:
-    """房间 db 路径：<数据目录>/db/<房间号>.db。"""
-    base = base_dir or str(Config.get_data_dir())
+    """房间 db 路径：<缓存根目录>/db/<房间号>.db。"""
+    base = base_dir or str(Config.get_storage_root())
     return os.path.join(base, 'db', f'{room_code}.db')
 
 

@@ -100,7 +100,7 @@ def _remove_file(path: str):
 
 
 def clear_upload_cache() -> bool:
-    """清空网页上传临时缓存（配置目录/web-cache）。
+    """清空网页上传临时缓存（缓存根目录/web-cache）。
 
     上传中断或进程崩溃会留下 up-*.part；服务启动、停止与进入房间时各清一次，
     删除失败不抛错，避免影响主流程。
@@ -159,7 +159,7 @@ class MobileWebService:
         self._port = 0
         self._uv = None
         self._thread = None
-        # 上传缓存放在配置目录里，由程序统一清理（不占系统 temp）
+        # 上传缓存放在缓存根目录里，由程序统一清理（不占系统 temp）
         self._tmp_dir = str(Config.get_web_cache_dir())
 
     # ---------- 生命周期 ----------
