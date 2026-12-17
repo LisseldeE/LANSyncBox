@@ -216,7 +216,12 @@ class StorageWizard(QWidget):
         current = UserConfig.get_storage_root()
         if not current:
             return
-        self._picked_parent = Path(current).parent
+        path = Path(current)
+        # 配置可能来自其它系统（如 Windows 盘符路径被搬到 Linux/macOS）：
+        # 非本机绝对路径视为无效，保持默认档，避免拼出相对路径目录
+        if not path.is_absolute():
+            return
+        self._picked_parent = path.parent
         if self._mode.index() == 1:
             self._on_mode_changed(1)
         else:
