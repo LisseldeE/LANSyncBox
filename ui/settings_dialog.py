@@ -429,7 +429,11 @@ class SettingsDialog(QDialog):
         storage_link.setStyleSheet('font-size: 11px;')
         storage_link.linkActivated.connect(lambda _href: self._on_change_storage_location())
         top.addWidget(storage_link, 0, Qt.AlignTop)
-        top.addSpacing(10)
+        if Config.ENABLE_CHECK_UPDATE:
+            top.addSpacing(10)
+        else:
+            # 商店版不允许自定义缓存位置：入口隐藏，只保留「管理文件夹」
+            storage_link.setVisible(False)
         self._storage_link = storage_link
         manage_link = QLabel(
             f'<a href="manage" style="color: {link_color};'
@@ -478,6 +482,9 @@ class SettingsDialog(QDialog):
         self._storage_status.setVisible(False)
         storage_lay.addWidget(self._storage_status)
         lay.addWidget(storage_row)
+        # 商店版没有自定义位置：当前位置行（含迁移进度）一并隐藏
+        if not Config.ENABLE_CHECK_UPDATE:
+            storage_row.setVisible(False)
 
         # 退出房间时清理缓存（与同步界面底部开关共用同一份配置）
         clean_row, self._clean_cache_switch = self._make_switch_row(

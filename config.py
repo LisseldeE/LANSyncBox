@@ -49,7 +49,7 @@ class Config:
 
     # 应用信息
     APP_NAME = "LANSyncBox"
-    APP_VERSION = "R1.2.7.0"
+    APP_VERSION = "R1.2.8.0"
     # 同步逻辑版本号：权限策略快照（PERM_POLICY）加入后必须双端一致，故提升
     SYNC_LOGIC_VERSION = "26.11C3"
     # 序列号：P(历史沿用前缀) + 构建年月 YYMM(发布时手改) + . + 平台字母(自动识别) + H(GitHub 发布源固定)
@@ -85,7 +85,7 @@ class Config:
     # 条款版本号：协议内容有实质变更时同步修改（客户端据此判断是否需要重新确认）
     TERMS_VERSION = "2026-11-10"
     PRIVACY_VERSION = "2026-12-04"
-    ANNOUNCEMENT_URL = "https://lansyncbox.com/announcement/lansyncbox"
+    ANNOUNCEMENT_URL = "https://lansyncbox.com/announcement/v1"
     # 节日日期表：按年份每年一个文件（内容由官网维护，客户端只读）
     FESTIVAL_URL = "https://lansyncbox.com/festival/{year}"
     # 下载落地页（按语言区分，保持不变）
