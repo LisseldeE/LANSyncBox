@@ -443,6 +443,7 @@ class UserConfig:
             "confirm_leave_no_ask": False,
             "auto_check_update": True,
             "receive_announcements": True,
+            "star_prompt_done": False,
             "delivery_mode": "all",
             "delivery_text_enabled": True,
             "delivery_file_enabled": True,
@@ -752,6 +753,16 @@ class UserConfig:
     def set_receive_announcements(cls, enabled: bool):
         """设置「接收推送公告」启用状态"""
         cls.set("receive_announcements", bool(enabled))
+
+    @classmethod
+    def get_star_prompt_done(cls) -> bool:
+        """点星挂件是否已点击过（点击后不再显示）"""
+        return bool(cls.get("star_prompt_done", False))
+
+    @classmethod
+    def set_star_prompt_done(cls, done: bool):
+        """设置点星挂件是否已点击过并持久化"""
+        cls.set("star_prompt_done", bool(done))
 
     @classmethod
     def get_capsule_announcements(cls) -> bool:

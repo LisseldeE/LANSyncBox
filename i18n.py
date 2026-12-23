@@ -32,6 +32,7 @@ class I18n:
             "manage_cache_error": "无法打开缓存文件夹",
             "manage_cache_not_found": "缓存文件夹不存在",
             "announcement": "公告",
+            "star_pendant_tip": "喜欢 LANSyncBox？去 GitHub 点颗星支持一下",
 
             # 设置对话框
             "settings_category_general": "常规",
@@ -518,6 +519,7 @@ class I18n:
             "manage_cache_error": "Cannot open cache folder",
             "manage_cache_not_found": "Cache folder does not exist",
             "announcement": "Announcement",
+            "star_pendant_tip": "Enjoying LANSyncBox? Star it on GitHub",
 
             # Settings dialog
             "settings_category_general": "General",

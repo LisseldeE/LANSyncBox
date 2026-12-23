@@ -11,7 +11,8 @@ from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 
 from i18n import I18n
-from config import Config
+from config import Config, UserConfig
+from ui.star_pendant import StarPendant, LEFT_INSET as STAR_PENDANT_INSET
 from ui.widgets import AnimatedButton, BUTTON_STYLES, ClickableLabel
 from ui.update_dialog import UpdateDialog
 from utils.update_manager import fetch_manifest, is_newer
@@ -32,8 +33,10 @@ class AboutDialog(QDialog):
 
         self._check_update_btn = None
         self._update_check_pending = False
+        self._star_pendant = None
 
         self._init_ui()
+        self._init_star_pendant()
         self.update_checked.connect(self._on_update_checked)
 
     def _init_ui(self):
@@ -181,6 +184,28 @@ class AboutDialog(QDialog):
         layout.addLayout(btn_layout)
 
         self.setLayout(layout)
+
+    def _init_star_pendant(self):
+        """左上角 GitHub 点星挂件：未点过时悬挂，点击后永久隐藏。"""
+        if UserConfig.get_star_prompt_done():
+            return
+        pendant = StarPendant(self)
+        pendant.set_tip_text(I18n.tr('star_pendant_tip'))
+        pendant.clicked.connect(self._on_star_pendant_clicked)
+        pendant.move(STAR_PENDANT_INSET, 0)
+        pendant.show()
+        pendant.raise_()
+        self._star_pendant = pendant
+
+    def _on_star_pendant_clicked(self):
+        """点星：打开 GitHub 仓库并记住已点过，之后不再显示挂件。"""
+        UserConfig.set_star_prompt_done(True)
+        pendant = self._star_pendant
+        self._star_pendant = None
+        if pendant is not None:
+            pendant.hide()
+            pendant.deleteLater()
+        QDesktopServices.openUrl(QUrl(f"https://github.com/{Config.GITHUB_REPO}"))
 
     def _open_github(self, event):
         """打开 GitHub 仓库链接"""
