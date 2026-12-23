@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import ssl
+import sys
 import urllib.request
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -29,6 +30,7 @@ from typing import Callable, List, Optional
 from config import Config
 
 CHUNK_SIZE = 1024 * 1024  # 下载分块 1MB
+UPDATER_EXE_NAME = 'LANSyncBoxUpdater.exe'
 
 
 class UpdateError(Exception):
@@ -150,10 +152,73 @@ def fetch_manifest(url: str = None, timeout: float = 8.0) -> UpdateInfo:
     return parse_manifest(body)
 
 
+def safe_version(version: str) -> str:
+    """把版本号转成可安全用于文件名的片段。"""
+    return re.sub(r'[^0-9A-Za-z._-]', '_', str(version or '')) or 'latest'
+
+
 def package_path(info: UpdateInfo) -> Path:
     """安装包在本机缓存路径（配置目录 updates/ 下，按版本命名）。"""
-    safe = re.sub(r'[^0-9A-Za-z._-]', '_', info.version) or 'latest'
-    return Config.get_updates_dir() / f'LANSyncBox_Setup_{safe}.exe'
+    return Config.get_updates_dir() / f'LANSyncBox_Setup_{safe_version(info.version)}.exe'
+
+
+def updater_copy_path(version: str) -> Path:
+    """更新器在更新缓存目录中的运行副本路径（按版本命名）。"""
+    return Config.get_updates_dir() / f'LANSyncBoxUpdater_{safe_version(version)}.exe'
+
+
+def updater_source_path() -> Optional[Path]:
+    """定位随程序分发的更新器；找不到返回 None。
+
+    冻结态优先程序同目录（打包时随主程序一起放置），开发态回落到
+    项目 assets/ 目录或项目根目录。
+    """
+    candidates = []
+    if getattr(sys, 'frozen', False):
+        candidates.append(Path(sys.executable).parent / UPDATER_EXE_NAME)
+    project_dir = Path(Config.get_app_dir())
+    candidates.append(project_dir / 'assets' / UPDATER_EXE_NAME)
+    candidates.append(project_dir / UPDATER_EXE_NAME)
+    candidates.append(Path(sys.executable).parent / UPDATER_EXE_NAME)
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+def prepare_updater(version: str, source: Optional[Path] = None) -> Optional[Path]:
+    """复制更新器到更新缓存目录并返回运行副本路径；缺失或复制失败返回 None。
+
+    安装程序静默卸载旧版会清空安装目录，更新器必须独立于安装目录运行；
+    版本化命名避免覆盖可能仍在运行的旧副本。
+    """
+    if source is None:
+        source = updater_source_path()
+    if source is None:
+        return None
+    src = Path(source)
+    tmp = None
+    try:
+        if not src.is_file():
+            return None
+        target = updater_copy_path(version)
+        if src.resolve() == target.resolve():
+            return target
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(target.name + '.tmp')
+        shutil.copy2(str(src), str(tmp))
+        os.replace(str(tmp), str(target))
+        return target
+    except OSError:
+        if tmp is not None:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return None
 
 
 def download_package(info: UpdateInfo, language: str,

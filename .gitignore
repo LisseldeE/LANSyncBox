@@ -3,16 +3,9 @@ __pycache__/
 .vs/
 docs/
 output/
-nuitka/
+msix/
 SyncFolder/
 wiki/
 old/
 dist/
 test/
-
-*.exe
-*.bat
-*.sh
-
-1.txt
-config.json

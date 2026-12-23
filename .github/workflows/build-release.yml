@@ -26,16 +26,13 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: 准备 Inno Setup 与简体中文语言文件
+      - name: 准备 Inno Setup
         shell: pwsh
         run: |
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
           }
-          Copy-Item "$env:GITHUB_WORKSPACE\.github\ci\windows\ChineseSimplified.isl" `
-            "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseSimplified.isl" -Force
-          Copy-Item "$env:GITHUB_WORKSPACE\LICENSE" "$env:GITHUB_WORKSPACE\LICENSE.txt" -Force
 
       - name: 安装依赖
         shell: pwsh
@@ -44,57 +41,18 @@ jobs:
       - name: Nuitka 打包（目录版）
         shell: pwsh
         run: |
-          $ver = $env:GITHUB_REF_NAME -replace '^main-R', ''
-          $na = @(
-            '-m', 'nuitka',
-            '--standalone',
-            '--assume-yes-for-downloads',
-            '--windows-console-mode=disable',
-            '--noinclude-pytest-mode=nofollow',
-            '--noinclude-setuptools-mode=nofollow',
-            '--noinclude-unittest-mode=nofollow',
-            '--enable-plugin=pyside6',
-            '--include-package=certifi',
-            '--include-package-data=certifi',
-            '--include-package=comtypes',
-            '--include-package=cryptography',
-            '--include-package=uvicorn',
-            '--include-package-data=web',
-            '--nofollow-import-to=PIL',
-            '--msvc=latest',
-            '--jobs=4',
-            '--remove-output',
-            '--output-dir=build\nuitka',
-            '--windows-icon-from-ico=icon.ico',
-            '--company-name=Lisselde_E',
-            '--product-name=LANSyncBox',
-            '--file-description=LANSyncBox',
-            "--file-version=$ver",
-            "--product-version=$ver",
-            '--copyright=Copyright (c) 2026 Lisselde_E',
-            '--include-data-file=icon.ico=icon.ico',
-            $env:ENTRY
-          )
-          python @na
+          & "$env:GITHUB_WORKSPACE\build\nuitka_build.bat" ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Inno Setup 编译安装包
         shell: pwsh
         run: |
-          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          $ver  = $env:GITHUB_REF_NAME -replace '^main-R', ''
-          $src  = Join-Path $env:GITHUB_WORKSPACE "dist"
-          $out  = Join-Path $env:GITHUB_WORKSPACE "out"
-          New-Item -ItemType Directory -Force -Path $out | Out-Null
-          & $iscc `
-            "/DAppVersion=$ver" `
-            "/DSourceDir=$src" `
-            "/DDistDir=$env:GITHUB_WORKSPACE\build\nuitka\LANSyncBox.dist" `
-            "/DOutputDir=$out" `
-            "/DSetupIcon=$env:GITHUB_WORKSPACE\icon.ico" `
-            "/DLicenseFile=$env:GITHUB_WORKSPACE\.github\ci\windows\LICENSE.txt" `
-            ".github\ci\windows\app.iss"
+          & "$env:GITHUB_WORKSPACE\build\lnno_build.bat" ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = Join-Path $env:GITHUB_WORKSPACE "out"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "$env:GITHUB_WORKSPACE\build\dist\LANSyncBox_Setup.exe" `
+            (Join-Path $out "${{ env.WIN_ASSET }}") -Force
 
       - uses: actions/upload-artifact@v4
         with:

@@ -4,7 +4,9 @@
 Copyright (c) 2026 Lisselde_E <Lisselde.E@outlook.com>.
 Licensed under the GNU General Public License v3.0.
 """
+import ctypes
 import subprocess
+import sys
 import threading
 from html import escape
 from pathlib import Path
@@ -246,25 +248,44 @@ class UpdateDialog(QDialog):
         self._status.setText(I18n.tr('update_failed', error=str(result)))
 
     def _launch_installer(self, path: Path):
-        """延迟拉起安装包再退出主程序：安装器启动时旧 exe 已释放，避免文件占用。
+        """拉起更新器（带更新信息卡片）完成安装，再退出主程序。
 
-        静默参数：不显示向导；安装器内部会静默卸载旧版并全量安装，结束后由
-        [Run] 自行启动新版主程序（安装目录可能已改名，这里算不出新路径）。
+        更新器先复制到更新缓存目录（安装程序会清空旧安装目录），以
+        --update --version ... --installer ... --lang ... 启动；旧版退出后卡片
+        以管理员权限拉起静默安装器，安装器收尾时关闭卡片并由 [Run] 启动新版。
+        更新器缺失或启动失败时回退到原来的 cmd 直接启动安装器。
         """
         if self._closed:
             return
-        command = (f'cmd /c ping -n 3 127.0.0.1 >nul & start "" "{path}" '
-                   f'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-')
-        try:
-            subprocess.Popen(
-                command, shell=True,
-                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        except OSError as e:
-            self._status.setText(I18n.tr('update_failed', error=str(e)))
-            self._download_btn.setEnabled(True)
-            return
+        launched = False
+        updater = update_manager.prepare_updater(self._info.version)
+        if updater is not None:
+            try:
+                proc = subprocess.Popen(
+                    [str(updater), '--update',
+                     '--version', self._info.version,
+                     '--installer', str(path),
+                     '--lang', I18n.get_language()],
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                if sys.platform == 'win32':
+                    # Windows 前台锁会拦住子进程抢焦点，由当前前台的主程序授权它设置前台窗口
+                    ctypes.windll.user32.AllowSetForegroundWindow(int(proc.pid))
+                launched = True
+            except OSError:
+                pass
+        if not launched:
+            command = (f'cmd /c ping -n 3 127.0.0.1 >nul & start "" "{path}" '
+                       f'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-')
+            try:
+                subprocess.Popen(
+                    command, shell=True,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            except OSError as e:
+                self._status.setText(I18n.tr('update_failed', error=str(e)))
+                self._download_btn.setEnabled(True)
+                return
         # 模态对话框的 exec 循环不会被 QApplication.quit() 打断：先结束对话框，
-        # 回到主事件循环后再退出，确保进程在安装器启动前释放 exe/文件句柄。
+        # 回到主事件循环后再退出，确保进程在安装器/更新器拉起前释放文件句柄。
         self.accept()
         QTimer.singleShot(0, QApplication.quit)
 

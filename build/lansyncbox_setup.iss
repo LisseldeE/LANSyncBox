@@ -1,60 +1,47 @@
-#ifndef AppVersion
-  #define AppVersion "0.0.0.0"
+#define MyAppName "LANSyncBox"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.2.2.0"
 #endif
-#ifndef SourceDir
-  #define SourceDir "."
-#endif
-#ifndef DistDir
-  #define DistDir SourceDir
-#endif
-#ifndef OutputDir
-  #define OutputDir SourceDir
-#endif
-#ifndef SetupIcon
-  #define SetupIcon SourceDir + "\icon.ico"
-#endif
-#ifndef LicenseFile
-  #define LicenseFile SourceDir + "\LICENSE.txt"
-#endif
-
-#define AppName "LANSyncBox"
-#define ExeName "LANSyncBox.exe"
-#define AppId "{{EE2BE98A-9E6F-4B94-A0EC-5646B8700116}"
-#define AppIdKey "{EE2BE98A-9E6F-4B94-A0EC-5646B8700116}_is1"
-#define StandardAppIdKey "{AFCA0D26-F6B7-442C-9A77-C11AD8971EC2}_is1"
-#define OutputBaseFilename "LANSyncBox_Setup"
+#define MyAppPublisher "Lisselde_E"
+#define MyAppExeName "LANSyncBox.exe"
+#define MyAppSrcDir "dist\LANSyncBox.dist"
+#define MyAppVersionStr MyAppName + " " + MyAppVersion
+#define MyAppId "{{EE2BE98A-9E6F-4B94-A0EC-5646B8700116}"
+#define MyAppIdKey "{EE2BE98A-9E6F-4B94-A0EC-5646B8700116}_is1"
+#define MyStandardAppIdKey "{AFCA0D26-F6B7-442C-9A77-C11AD8971EC2}_is1"
 
 [Setup]
-AppId={#AppId}
-AppName={#AppName}
-AppVersion={#AppVersion}
-AppPublisher=Lisselde_E
-VersionInfoVersion={#AppVersion}
-VersionInfoProductVersion={#AppVersion}
-VersionInfoProductName={#AppName}
-VersionInfoDescription={#AppName} 安装程序
-VersionInfoOriginalFilename={#OutputBaseFilename}.exe
-DefaultDirName={autopf}\{#AppName}
+AppId={#MyAppId}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+VersionInfoVersion={#MyAppVersion}
+VersionInfoProductVersion={#MyAppVersion}
+VersionInfoProductName={#MyAppName}
+VersionInfoDescription={#MyAppName} 安装程序
+VersionInfoOriginalFilename=LANSyncBox_Setup.exe
+DefaultDirName={autopf}\LANSyncBox
 UsePreviousAppDir=yes
 UsePreviousTasks=no
 UsePreviousGroup=no
-DefaultGroupName={#AppName}
+DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 DisableDirPage=no
-LicenseFile={#LicenseFile}
-UninstallDisplayIcon={app}\{#ExeName}
-UninstallDisplayName={#AppName}
+LicenseFile=LICENSE.txt
+UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
 PrivilegesRequired=admin
-OutputDir={#OutputDir}
-OutputBaseFilename={#OutputBaseFilename}
+OutputDir=dist
+OutputBaseFilename=LANSyncBox_Setup
+Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile={#SetupIcon}
+SetupIconFile=..\icon.ico
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
-Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "chinesesimp"; MessagesFile: "ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
@@ -76,14 +63,14 @@ Type: files; Name: "{commonprograms}\LANSyncBox Pro\LANSyncBox Pro.lnk"
 Type: dirifempty; Name: "{commonprograms}\LANSyncBox Pro"
 
 [Files]
-Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#MyAppSrcDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#ExeName}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; Tasks: desktopicon
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall
 
 [Code]
 const
@@ -94,6 +81,15 @@ const
 
 var
   PreviousDir: String;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+begin
+  if CurStep = ssPostInstall then
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM LANSyncBoxUpdater*', '',
+         SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
 
 function NormalizedTarget(const Path: String): String;
 begin
@@ -158,7 +154,7 @@ end;
 
 function FindUninstaller(const OldDir: String): String;
 begin
-  Result := QueryAppUninstaller('{#AppIdKey}');
+  Result := QueryAppUninstaller('{#MyAppIdKey}');
   if (Result = '') or not FileExists(Result) then
     Result := FindUninstallerInDir(OldDir);
 end;
@@ -172,7 +168,7 @@ begin
               ResultCode) then Exit;
   if ResultCode <> 0 then Exit;
   WaitCount := 0;
-  while FileExists(Dir + '\{#ExeName}') or
+  while FileExists(Dir + '\{#MyAppExeName}') or
         FileExists(Dir + '\' + LegacyExeName) do
   begin
     Sleep(250);
@@ -188,7 +184,7 @@ var
   ResultCode: Integer;
 begin
   Result := '';
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#ExeName}', '',
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#MyAppExeName}', '',
        SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ' + LegacyExeName, '',
        SW_HIDE, ewWaitUntilTerminated, ResultCode);
@@ -202,7 +198,7 @@ begin
   Uninstaller := FindUninstaller(OldDir);
   if Uninstaller <> '' then
   begin
-    if FileExists(ExtractFilePath(Uninstaller) + '{#ExeName}') or
+    if FileExists(ExtractFilePath(Uninstaller) + '{#MyAppExeName}') or
        FileExists(ExtractFilePath(Uninstaller) + LegacyExeName) then
     begin
       if not RemoveInstallation(RemoveBackslash(ExtractFilePath(Uninstaller)),
@@ -214,10 +210,10 @@ begin
     end;
   end;
 
-  Uninstaller := QueryAppUninstaller('{#StandardAppIdKey}');
+  Uninstaller := QueryAppUninstaller('{#MyStandardAppIdKey}');
   if Uninstaller <> '' then
   begin
-    if FileExists(ExtractFilePath(Uninstaller) + '{#ExeName}') or
+    if FileExists(ExtractFilePath(Uninstaller) + '{#MyAppExeName}') or
        FileExists(ExtractFilePath(Uninstaller) + LegacyExeName) then
     begin
       if not RemoveInstallation(RemoveBackslash(ExtractFilePath(Uninstaller)),
