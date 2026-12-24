@@ -12,7 +12,7 @@
 > 项目调整：LANSyncBox 标准版与 Pro 版本已正式合并。
 
 <p align="center">
-  <a href="https://github.com/LisseldeE/LANSyncBox/releases/tag/main-R1.2.7.0"><img src="https://img.shields.io/badge/releases-R1.2.7.0-3b82f6" alt="releases R1.2.7.0"></a>
+  <a href="https://github.com/LisseldeE/LANSyncBox/releases/tag/main-R1.2.8.0"><img src="https://img.shields.io/badge/releases-R1.2.8.0-3b82f6" alt="releases R1.2.8.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/LisseldeE/LANSyncBox" alt="开源协议"></a>
   <img src="https://img.shields.io/badge/platform-Windows-blue?logo=windows" alt="支持平台">
   <img src="https://img.shields.io/badge/platform-Linux-orange?logo=linux" alt="支持平台">
@@ -238,5 +238,5 @@ LANSyncBox 是一款跨平台、专注局域网多人协作的文件实时同步
 如果你觉得这个工具还不错，欢迎在爱发电上赞助项目支持我继续开发，非常感谢你的心意！
 
 <a href="https://ifdian.net/a/lisseldee">
-  <img src="https://img.shields.io/badge/爱发电-支持作者-018E96?style=for-the-badge" alt="支持作者">
+  <img src="https://img.shields.io/badge/爱发电-赞助作者-018E96?style=for-the-badge" alt="赞助作者">
 </a>
