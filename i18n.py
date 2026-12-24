@@ -66,6 +66,8 @@ class I18n:
             "settings_auto_check_update": "自动检查更新",
             "settings_receive_announcements": "接收推送公告",
             "settings_capsule_announcements": "新公告通过胶囊栏显示",
+            "settings_announcement_sound": "公告提示音",
+            "settings_chat_sound": "私信提示音",
             "settings_drop_zone": "屏幕顶部快捷添加",
             "settings_manage_folders": "管理文件夹",
             # 投递设置
@@ -77,6 +79,7 @@ class I18n:
             "delivery_mode_off": "关闭",
             "delivery_text": "文本剪切板",
             "delivery_file": "文件",
+            "delivery_sound": "投递提示音",
             "settings_clear": "清空",
             "settings_clearing": "清理中…",
             "settings_cache_empty": "暂无缓存目录",
@@ -306,6 +309,7 @@ class I18n:
 
             # 私信（房间内端到端私发）
             "chat_title": "私信",
+            "chat_sound_toggle": "提示音",
             "chat_select_hint": "选择一个端开始私信",
             "chat_input_hint": "输入消息，回车发送（Shift+回车换行）",
             "chat_send": "发送",
@@ -553,6 +557,8 @@ class I18n:
             "settings_auto_check_update": "Auto-check for updates",
             "settings_receive_announcements": "Receive announcements",
             "settings_capsule_announcements": "Show new announcements in the capsule bar",
+            "settings_announcement_sound": "Announcement sound",
+            "settings_chat_sound": "Chat message sound",
             "settings_drop_zone": "Quick add from screen top",
             "settings_manage_folders": "Manage Folders",
             # Delivery settings
@@ -564,6 +570,7 @@ class I18n:
             "delivery_mode_off": "Off",
             "delivery_text": "Text clipboard",
             "delivery_file": "Files",
+            "delivery_sound": "Delivery sound",
             "settings_clear": "Clear",
             "settings_clearing": "Clearing…",
             "settings_cache_empty": "No cache folders",
@@ -793,6 +800,7 @@ class I18n:
 
             # Private chat (in-room end-to-end)
             "chat_title": "Chat",
+            "chat_sound_toggle": "Sound",
             "chat_select_hint": "Select a peer to start chatting",
             "chat_input_hint": "Type a message, Enter to send (Shift+Enter for newline)",
             "chat_send": "Send",

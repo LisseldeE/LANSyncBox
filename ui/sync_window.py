@@ -1860,7 +1860,8 @@ class SyncWindow(QMainWindow):
             name = (I18n.tr('clipboard_files_multi', count=count) if count > 1
                     else str(notify['files'][0].get('name', '')))
             if self._capsule is not None:
-                self._capsule.show_available(name, total, notify.get('session_id'))
+                self._capsule.show_available(
+                    name, total, notify.get('session_id'), play_sound=False)
             return
         # 传入显式目录：_paste_remote_files 据此跳过焦点劫持判断与系统级目录探测
         self._paste_remote_files(target_dir)

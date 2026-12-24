@@ -796,10 +796,25 @@ class MainWindow(QMainWindow):
             self._settings_dialog.set_clean_cache_enabled(enabled)
 
     def _on_announcement_fetched(self, version: str, texts: dict):
-        """公告拉取结果：仅当版本新于已记录值时播放胶囊并显示主界面持久入口（静默失败）"""
+        """公告拉取结果：新版本或同版本正文变化时播胶囊并刷新入口，其余情况静默"""
         if not version or not isinstance(texts, dict) or not any(texts.values()):
             return
-        if not is_newer(version, UserConfig.get_last_announcement()):
+        stored_version = UserConfig.get_last_announcement()
+        if not is_newer(version, stored_version):
+            # 远程版本更低：静默忽略
+            if version != stored_version:
+                return
+            old_texts = UserConfig.get_last_announcement_texts()
+            if texts == old_texts:
+                return
+            # 公告版本号未变，但本端升级/渠道变化会改变定向命中的正文：
+            # 更新缓存；当前界面语言可见正文有变化时弹胶囊提示新内容
+            self._announcement = (version, texts)
+            UserConfig.set_last_announcement_texts(texts)
+            if self._announcement_text() != self._visible_text(old_texts):
+                if UserConfig.get_capsule_announcements():
+                    self._announce_capsule.show_announcement(self._announcement_text())
+                self._refresh_announcement_entry()
             return
         self._announcement = (version, texts)
         # 「新公告通过胶囊栏显示」关闭时跳过胶囊播放，公告仅在主界面入口显示
@@ -810,13 +825,16 @@ class MainWindow(QMainWindow):
         UserConfig.set_last_announcement_texts(texts)
         self._refresh_announcement_entry()
 
+    def _visible_text(self, texts: dict) -> str:
+        """按当前界面语言从正文 dict 取文本；该语言缺失时回退另一语言"""
+        lang = I18n.get_language()
+        return texts.get(lang) or texts.get("zh_CN") or texts.get("en_US") or ""
+
     def _announcement_text(self) -> str:
         """按当前界面语言取公告正文；该语言缺失时回退另一语言，避免入口空白"""
         if not self._announcement:
             return ""
-        texts = self._announcement[1]
-        lang = I18n.get_language()
-        return texts.get(lang) or texts.get("zh_CN") or texts.get("en_US") or ""
+        return self._visible_text(self._announcement[1])
 
     def _refresh_announcement_entry(self):
         """按当前语言刷新公告入口预览（持久显示，直到收到新公告才更新）"""

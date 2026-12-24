@@ -443,10 +443,13 @@ class UserConfig:
             "confirm_leave_no_ask": False,
             "auto_check_update": True,
             "receive_announcements": True,
+            "announcement_sound_enabled": True,
+            "chat_sound_enabled": True,
             "star_prompt_done": False,
             "delivery_mode": "all",
             "delivery_text_enabled": True,
             "delivery_file_enabled": True,
+            "delivery_sound_enabled": True,
             "last_announcement": "",
             "last_announcement_text": "",
             "end_id": "",
@@ -775,6 +778,26 @@ class UserConfig:
         cls.set("capsule_announcements", bool(enabled))
 
     @classmethod
+    def get_announcement_sound_enabled(cls) -> bool:
+        """获取「公告提示音」开关状态（默认开启）"""
+        return bool(cls.get("announcement_sound_enabled", True))
+
+    @classmethod
+    def set_announcement_sound_enabled(cls, enabled: bool):
+        """设置「公告提示音」开关并持久化"""
+        cls.set("announcement_sound_enabled", bool(enabled))
+
+    @classmethod
+    def get_chat_sound_enabled(cls) -> bool:
+        """获取「私信提示音」开关状态（默认开启）"""
+        return bool(cls.get("chat_sound_enabled", True))
+
+    @classmethod
+    def set_chat_sound_enabled(cls, enabled: bool):
+        """设置「私信提示音」开关并持久化"""
+        cls.set("chat_sound_enabled", bool(enabled))
+
+    @classmethod
     def get_drop_zone_enabled(cls) -> bool:
         """获取「屏幕顶部快捷添加」状态（默认开启）"""
         return bool(cls.get("drop_zone_enabled", True))
@@ -817,6 +840,16 @@ class UserConfig:
     def set_delivery_file_enabled(cls, enabled: bool):
         """设置「文件（含图片）」投递开关并持久化"""
         cls.set("delivery_file_enabled", bool(enabled))
+
+    @classmethod
+    def get_delivery_sound_enabled(cls) -> bool:
+        """获取「投递提示音」开关状态（默认开启）"""
+        return bool(cls.get("delivery_sound_enabled", True))
+
+    @classmethod
+    def set_delivery_sound_enabled(cls, enabled: bool):
+        """设置「投递提示音」开关并持久化"""
+        cls.set("delivery_sound_enabled", bool(enabled))
 
     @classmethod
     def is_delivery_send_enabled(cls) -> bool:

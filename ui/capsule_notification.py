@@ -7,7 +7,7 @@ from PySide6.QtCore import (Qt, QRect, QRectF, QPoint, QPointF, QSize,
                             QAbstractAnimation, QParallelAnimationGroup,
                             QPropertyAnimation, Property, QEasingCurve, Signal,
                             QEvent, QByteArray, QObject, QTimer)
-from PySide6.QtGui import (QPainter, QColor, QPen, QPainterPath, QLinearGradient,
+from PySide6.QtGui import (QPainter, QColor, QPen, QPainterPath,
                            QPalette, QFont, QFontMetrics)
 from PySide6.QtWidgets import (
     QApplication, QWidget, QFrame, QVBoxLayout, QHBoxLayout, QLabel,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 from config import Config
 from i18n import I18n
+from utils.sound_effects import play_announcement_sound, play_delivery_sound
 
 
 def format_bytes(num: int) -> str:
@@ -40,10 +41,28 @@ class _RoundedProgressBar(QProgressBar):
         # PySide6 未把 QProgressBar::textVisible 属性暴露给 Python 覆写，自维护标志
         self._text_visible = True
         self._text_align = Qt.AlignCenter   # 胶囊居中；表格行可改左对齐
+        self._capsule = False               # 胶囊内使用「上方数值 + 下方细条」排版
+        self._meta_color = QColor("#475569")
+        self._track_color = QColor(120, 120, 120, 56)
+        self._fill_color = QColor("#74c0fc")
         f = self.font()
         f.setPixelSize(11)
         f.setWeight(QFont.DemiBold)
         self.setFont(f)
+
+    def set_capsule_style(self, enabled: bool):
+        """切换胶囊专用排版（百分比/容量在上，细进度条在下）。"""
+        self._capsule = bool(enabled)
+        self.update()
+
+    def set_capsule_colors(self, pct_color: str, meta_color: str,
+                           track_color: str, fill_color: str):
+        """按深浅主题设置胶囊进度条配色。"""
+        self._text_color = QColor(pct_color)
+        self._meta_color = QColor(meta_color)
+        self._track_color = QColor(track_color)
+        self._fill_color = QColor(fill_color)
+        self.update()
 
     def setTextVisible(self, visible: bool):
         """覆写：同步自维护标志（paintEvent 不依赖 Qt 未暴露的属性）。"""
@@ -66,6 +85,10 @@ class _RoundedProgressBar(QProgressBar):
         p.setRenderHint(QPainter.Antialiasing, True)
         w, h = self.width(), self.height()
         if w <= 0 or h <= 0:
+            return
+        if self._capsule:
+            self._paint_capsule(p, w, h)
+            p.end()
             return
         rect = QRectF(0, 0, w, h)
         radius = min(h / 2.0, w / 2.0)
@@ -91,6 +114,44 @@ class _RoundedProgressBar(QProgressBar):
             p.setPen(self._text_color)
             p.drawText(rect, self._text_align, elided)
         p.end()
+
+    def _paint_capsule(self, p: QPainter, w: int, h: int):
+        """胶囊内进度条：上方显示「百分比 / 容量」，下方为 5px 圆角细条。"""
+        track_h = 5.0
+        track_y = h - track_h
+        track = QPainterPath()
+        track.addRoundedRect(QRectF(0, track_y, w, track_h),
+                             track_h / 2.0, track_h / 2.0)
+        p.fillPath(track, self._track_color)
+        ratio = ((self.value() - self.minimum()) / (self.maximum() - self.minimum())
+                 if self.maximum() > self.minimum() else 0.0)
+        chunk_w = w * max(0.0, min(1.0, ratio))
+        if chunk_w > 0.5:
+            p.save()
+            p.setClipPath(track)
+            p.fillRect(QRectF(0, track_y, chunk_w, track_h), self._fill_color)
+            p.restore()
+        text = self.format()
+        if self._text_visible and text:
+            f = QFont(self.font())
+            f.setPixelSize(10)
+            p.setFont(f)
+            fm = QFontMetrics(f)
+            meta_rect = QRectF(0, 0, w, max(1.0, track_y - 3.0))
+            pct, sep, rest = text.partition("·")
+            if sep:
+                pct, rest = pct.strip(), rest.strip()
+                p.setPen(self._text_color)
+                p.drawText(meta_rect, int(Qt.AlignLeft | Qt.AlignVCenter),
+                           fm.elidedText(pct, Qt.ElideRight, max(10, w // 2 - 4)))
+                p.setPen(self._meta_color)
+                p.drawText(meta_rect, int(Qt.AlignRight | Qt.AlignVCenter),
+                           fm.elidedText(rest, Qt.ElideMiddle,
+                                         max(10, w - fm.horizontalAdvance(pct) - 8)))
+            else:
+                p.setPen(self._meta_color)
+                p.drawText(meta_rect, int(Qt.AlignLeft | Qt.AlignVCenter),
+                           fm.elidedText(text.strip(), Qt.ElideMiddle, max(10, w)))
 
 
 class _ElideLabel(QLabel):
@@ -183,6 +244,27 @@ class _CheckMark(QWidget):
         p.end()
 
 
+class _TagDot(QWidget):
+    """胶囊标签前置小圆点。"""
+
+    def __init__(self, size=6, color="#1f6fc5", parent=None):
+        super().__init__(parent)
+        self.setFixedSize(size, size)
+        self._color = QColor(color)
+
+    def set_color(self, color: str):
+        self._color = QColor(color)
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setPen(Qt.NoPen)
+        p.setBrush(self._color)
+        p.drawEllipse(self.rect())
+        p.end()
+
+
 class _CapsuleItem(QFrame):
     """单条胶囊：屏幕顶部居中的独立顶层胶囊（由协调者按槽位驱动水平位置）。
 
@@ -260,6 +342,7 @@ class _CapsuleItem(QFrame):
         self._transfer_hint = ""     # 传输态基础提示（不含排队后缀）
         self._total_bytes = 0        # 进度分母锁定：begin_transfer 时定为通知元数据大小
         self._hint_mode = False      # 提示态（纯文本，如“无效的粘贴位置”）：不可点击
+        self._error_color = "#c9470f"  # 错误标题警示色（_refresh_theme 按主题刷新）
         self._transferring = False   # 传输态状态位（进度条可能因胶囊过窄暂隐，状态判断以此为准）
         self._bar_fit_w = 0          # 进度条完整显示所需的最小胶囊宽度（内容测量后使用）
         self._initially_hidden = True
@@ -280,22 +363,25 @@ class _CapsuleItem(QFrame):
         # 内容容器：把图标/文本/进度条包在一起（不套透明度效果，避免嵌套冲突）
         self._content = QWidget(self)
         inner = QHBoxLayout(self._content)
-        inner.setContentsMargins(20, 10, 20, 10)
-        inner.setSpacing(14)
+        inner.setContentsMargins(22, 11, 22, 11)
+        inner.setSpacing(13)
 
-        # 系列标签：左侧“投递”标识（所有投递相关胶囊共有，常驻显示，
-        # 与进度条同色系，一眼识别这是投递系列的通知胶囊）
+        # 系列标签：左侧“色点 + 投递/公告”标识（所有胶囊共有，常驻显示）
+        self._tag_dot = _TagDot(6)
         self._tag = QLabel(I18n.tr('capsule_tag_delivery'))
-        self._tag.setAlignment(Qt.AlignCenter)
-        self._tag.setFixedHeight(20)
+        self._tag.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        self._tag.setFixedHeight(22)
         # Fixed：横向永不拉伸——接管短名文件后胶囊内出现多余空间时，
         # 不得把"投递"标识拉长来填充右侧空缺
         self._tag.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self._tag.setStyleSheet(
-            "background-color: #74c0fc; color: #ffffff;"
-            "border-radius: 10px; padding: 0 10px;"
-            "font-size: 11px; font-weight: 600; letter-spacing: 1px;")
-        inner.addWidget(self._tag, 0, Qt.AlignVCenter)
+        self._tag_box = QWidget(self._content)
+        tag_lay = QHBoxLayout(self._tag_box)
+        tag_lay.setContentsMargins(0, 0, 0, 0)
+        tag_lay.setSpacing(6)
+        tag_lay.addWidget(self._tag_dot, 0, Qt.AlignVCenter)
+        tag_lay.addWidget(self._tag, 0, Qt.AlignVCenter)
+        self._tag_box.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        inner.addWidget(self._tag_box, 0, Qt.AlignVCenter)
 
         # 状态图标（对钩仅在完成态显示）：创建于此处，加入布局放在文本区之后、
         # 与进度条同槽位——完成转换时文字不因对钩插入而移动
@@ -338,18 +424,14 @@ class _CapsuleItem(QFrame):
         # 完成态对钩：与进度条同一槽位（进度条隐藏后原地淡入，文字位置不变）
         inner.addWidget(self._icon, 0, Qt.AlignVCenter)
 
-        # 传输进度条：显示「百分比 + 已接收/总量」（传输态出现），自绘圆角
+        # 传输进度条：上方「百分比 + 已接收/总量」+ 下方细条（传输态出现）
         self._bar = _RoundedProgressBar()
+        self._bar.set_capsule_style(True)
         self._bar.setRange(0, 1000)
         self._bar.setValue(0)
         self._bar.setTextVisible(True)
-        # 进度条宽度须保证「整体自然宽度 ≤ 屏幕上限」：内容钉在 full_w = min(自然宽,
-        # screen_max)，若自然宽超上限，进度条一出现便挤压标题（320→300）。此前传输
-        # 自然宽约 712 落在窄屏上限(752)内；右侧新增"取消"按钮(~60px)后自然宽涨到
-        # ~772 越界，故同步收窄进度条，让标题省略宽度在进度条显隐时恒定。
-        self._bar.setFixedWidth(250)
-        self._bar.setFixedHeight(20)
-        self._bar.set_text_color("#94a3b8")
+        self._bar.setFixedWidth(178)
+        self._bar.setFixedHeight(30)
         self._bar.setVisible(False)
         inner.addWidget(self._bar, 0, Qt.AlignVCenter)
 
@@ -440,10 +522,9 @@ class _CapsuleItem(QFrame):
         self._stop_all()
         self._refresh_theme()
         self._hint_mode = True
-        # 标题行改用警示色（深橙），其余状态进入时 _refresh_theme() 自动复位
-        warn = "#e8590c" if not self._is_dark() else "#f76707"
+        # 标题行改用警示色，其余状态进入时 _refresh_theme() 自动复位
         self._title.setStyleSheet(
-            f"color: {warn}; font-size: 13px; font-weight: 600;")
+            f"color: {self._error_color}; font-size: 13px; font-weight: 600;")
         self._title.setText(title)
         self._hint.setText(subtitle)
         self._hint.setVisible(True)
@@ -909,56 +990,66 @@ class _CapsuleItem(QFrame):
         c = pal.color(QPalette.Window)
         return (c.red() * 0.299 + c.green() * 0.587 + c.blue() * 0.114) < 128
 
-    def _bar_style(self, text_color: str):
-        """胶囊进度条主题化：自绘圆角条（轨道+块不依赖 QSS），此处只换文本颜色。"""
-        self._bar.set_text_color(text_color)
+    def _bar_style(self, pct_color: str, meta_color: str,
+                   track_color: str, fill_color: str):
+        """胶囊进度条主题化：自绘细条 + 上下两行文字配色。"""
+        self._bar.set_capsule_colors(pct_color, meta_color, track_color, fill_color)
 
     def _refresh_theme(self):
-        """按当前深浅主题刷新文字颜色（深色下数值用白、标签用灰）与询问按钮。"""
+        """按当前深浅主题刷新胶囊配色（纯色背景、文字、标签、进度条与按钮）。"""
         dark = self._is_dark()
         if dark:
-            title, hint, bar_text = "#ffffff", "#a0a0a0", "#e2e8f0"
+            title, hint, accent = "#f5f5f5", "#a6a6ab", "#62a9f2"
+            error = "#ff9059"
+            track, fill = "#3a3a3e", "#4b98ea"
+            primary, primary_hover = "#2f7ed8", "#3d8be4"
+            danger, danger_hover = "#d64a4d", "#c73e41"
         else:
-            title, hint, bar_text = "#1c2733", "#74818f", "#475569"
+            title, hint, accent = "#1c1c1f", "#68686d", "#1f6fc5"
+            error = "#c9470f"
+            track, fill = "#e7e7ea", "#2476d6"
+            primary, primary_hover = "#1f73cb", "#1c68b8"
+            danger, danger_hover = "#d43f43", "#c03438"
+        self._error_color = error
         self._title.setStyleSheet(f"color: {title}; font-size: 13px; font-weight: 600;")
         self._hint.setStyleSheet(f"color: {hint}; font-size: 11px;")
-        self._bar_style(bar_text)
-        # 询问按钮：替换=全局蓝（胶囊主题蓝 #74c0fc），取消=红；白字保证深浅模式对比
+        self._tag.setStyleSheet(
+            f"color: {accent}; background: transparent; border: none;"
+            f"font-size: 11px; font-weight: 700; letter-spacing: 1px;")
+        self._tag_dot.set_color(accent)
+        self._bar_style(title, hint, track, fill)
+
         def _btn_css(bg: str, hover: str) -> str:
             return (
                 f"QPushButton {{ background-color: {bg}; color: #ffffff;"
                 f"border: none; border-radius: 11px; padding: 0 12px;"
                 f"font-size: 11px; font-weight: 600; }}"
                 f"QPushButton:hover {{ background-color: {hover}; }}")
-        self._confirm_btn.setStyleSheet(_btn_css("#74c0fc", "#5fb3e8"))
-        self._cancel_btn.setStyleSheet(_btn_css("#f03e3e", "#e03131"))
+        self._confirm_btn.setStyleSheet(_btn_css(primary, primary_hover))
+        self._cancel_btn.setStyleSheet(_btn_css(danger, danger_hover))
         # 传输"取消"按钮：红色白字，与"取消"（询问态）同款警示配色
-        self._fetch_cancel_btn.setStyleSheet(_btn_css("#f03e3e", "#e03131"))
+        self._fetch_cancel_btn.setStyleSheet(_btn_css(danger, danger_hover))
         # Linux"接收"按钮：与"替换"同款主题蓝，深浅模式白字对比恒成立
         if self._receive_btn is not None:
-            self._receive_btn.setStyleSheet(_btn_css("#74c0fc", "#5fb3e8"))
+            self._receive_btn.setStyleSheet(_btn_css(primary, primary_hover))
 
     def paintEvent(self, event):
-        # CapRise 主胶囊栏默认样式：系统背景派生的纵向渐变 + 深色下发丝描边，
-        # 无固定蓝色、无玻璃拟态
+        # 轻实色药丸：纯色实底 + 一圈细描边，无渐变、无高光、无玻璃效果
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         radius = rect.height() / 2.0
-        bg = QApplication.palette().color(QPalette.Window)
-        is_dark = bg.lightness() < 128
-        top = bg.lighter(150) if is_dark else bg.lighter(105)
-        grad = QLinearGradient(0, 0, 0, rect.height())
-        grad.setColorAt(0.0, top)
-        grad.setColorAt(1.0, bg)
-        p.setBrush(grad)
+        dark = QApplication.palette().color(QPalette.Window).lightness() < 128
+        if dark:
+            bg, border = QColor("#232325"), QColor("#4d4d52")
+        else:
+            bg, border = QColor("#ffffff"), QColor("#c9c9cd")
         p.setPen(Qt.NoPen)
+        p.setBrush(bg)
         p.drawRoundedRect(rect, radius, radius)
         p.setBrush(Qt.NoBrush)
-        if is_dark:
-            p.setPen(QPen(QColor(80, 80, 80, 255), 1))
-            p.drawRoundedRect(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5),
-                              radius - 0.5, radius - 0.5)
+        p.setPen(QPen(border, 1))
+        p.drawRoundedRect(rect, radius, radius)
         p.end()
         super().paintEvent(event)
 
@@ -1097,17 +1188,21 @@ class CapsuleNotification(QObject):
 
     # ------------------------------------------------------------ 对外 API
 
-    def show_available(self, file_name: str, total_bytes: int, session_id=None):
+    def show_available(self, file_name: str, total_bytes: int, session_id=None,
+                       play_sound: bool = True):
         """新可用消息：瞬态胶囊悬浮 2.5s 后自动收起（最新为主，重启计时）。
 
         提示态（如"无效的粘贴位置"）期间不覆盖提示，避免无效提示被新到的
         可用消息遮挡；提示收起后才恢复正常。冲突询问期间同样不覆盖（等用户决策）。
+        play_sound=False 用于恢复展示（如取消保存目录后还原胶囊），不重复响铃。
         """
         if self._hint_active or self._ask_active:
             return
         self._avail_timer.stop()
         self._available_session = session_id
         self._available.show_available(file_name, total_bytes)
+        if play_sound:
+            play_delivery_sound()
         self._relayout()
         self._avail_timer.start(self._AVAIL_MS)
 
@@ -1159,6 +1254,7 @@ class CapsuleNotification(QObject):
         self._avail_timer.stop()
         self._available_session = None
         self._available.show_announcement(text)
+        play_announcement_sound()
         self._relayout()
         if duration_ms is None:
             duration_ms = min(1800 + 80 * len(text), 8000)

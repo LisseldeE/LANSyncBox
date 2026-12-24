@@ -13,11 +13,15 @@ from config import Config
 # 公告批次号：日期 + 当日序号（如 26.9.15.2）
 _VERSION_RE = re.compile(r'^(\d{2})\.(\d{1,2})\.(\d{1,2})\.(\d+)$')
 
-# 版本定向指令行：普通公告正文也可能含冒号，仅锚定行首 "# 版本：正文" 形式
+# 定向指令行：普通公告正文也可能含冒号，仅锚定行首 "# 目标:正文" 形式
 _TARGETED_RE = re.compile(r'^#\s*([^：:]+?)\s*[：:]\s*(.*)$')
 
 # 版本定向规则：R> / R< / R= 与旧式精确 R，比较对象为本端程序版本号
-_RULE_RE = re.compile(r'^R(?:(>=|<=|>|<|=))?(\d+(?:\.\d+)*)$')
+_RULE_RE = re.compile(r'^R(>|<|=)?(\d+(?:\.\d+)*)$')
+
+# 平台渠道前缀：A=全部渠道，T=ENABLE_CHECK_UPDATE=True（GitHub 直装），
+# F=ENABLE_CHECK_UPDATE=False（微软商店）
+_CHANNELS = ('A', 'T', 'F')
 
 # 定向目标的语言后缀（与 I18n.set_language 的取值一致）
 _LANG_SUFFIXES = ("zh_CN", "en_US")
@@ -87,7 +91,7 @@ def is_newer(remote: str, stored: str) -> bool:
 def _split_target(target: str):
     """拆分定向目标为 (基础目标, 语言后缀)；无语言后缀时语言为 None。
 
-    'R1.2.1.0_zh_CN' → ('R1.2.1.0', 'zh_CN')；'ALL' → ('ALL', None)
+    'AR>1.0.0.0_zh_CN' → ('AR>1.0.0.0', 'zh_CN')；'AALL' → ('AALL', None)
     """
     for lang in _LANG_SUFFIXES:
         if target.endswith("_" + lang):
@@ -95,59 +99,90 @@ def _split_target(target: str):
     return target, None
 
 
-def _select_for_version(body: str, local_version: str, lang: str = "") -> str:
-    """按本端程序版本号与界面语言从公告正文中选取唯一显示文本。
+def _parse_target_base(base: str):
+    """解析目标基础部分 → (平台前缀, 版本条件) 或 None。
 
-    公告正文从第二行起，可含若干行版本的定向指令行，形如：
-        # ALL_zh_CN：所有人可见的中文正式内容
-        # ALL_en_US：英文正式内容
-        # R>1.0.0.0_zh_CN：仅高于该版本的端可见
-        # R<1.0.0.0_en_US：仅低于该版本的端可见
-        # R=1.0.0.0：仅该版本可见；R1.0.0.0 为同义的旧写法
+    目标必须带平台前缀：[ATF](ALL|R条件)，如 AALL / TR>1.0.0.0 / FR<1.0.0.0。
+    """
+    if len(base) <= 1 or base[0] not in _CHANNELS:
+        return None
+    rest = base[1:]
+    if rest == 'ALL' or _RULE_RE.match(rest):
+        return base[0], rest
+    return None
+
+
+def _channel_matches(channel: str, check_update_enabled: bool) -> bool:
+    """平台渠道是否命中当前构建：A 全平台，T 仅 GitHub 版，F 仅微软商店版。"""
+    if channel == 'T':
+        return bool(check_update_enabled)
+    if channel == 'F':
+        return not bool(check_update_enabled)
+    return channel == 'A'
+
+
+def _select_for_version(body: str, local_version: str, lang: str = "",
+                        check_update_enabled=None) -> str:
+    """按本端平台渠道、程序版本号与界面语言从公告正文中选取唯一显示文本。
+
+    公告正文从第二行起，可含若干行定向指令行，形如：
+        # AALL_zh_CN：全平台全部版本的中文内容
+        # AALL_en_US：全平台全部版本的英文内容
+        # TR>1.0.0.0_zh_CN：仅 GitHub 版且高于该版本的端可见
+        # FR<1.0.0.0_en_US：仅微软商店版且低于该版本的端可见
+        # AR=1.0.0.0：全平台且仅该版本可见（AR1.0.0.0 为同义的精确写法）
         # 不带语言后缀时对所有语言生效
-    - 先按版本规则命中（文件内自上而下即优先级），再回落到 ALL；
-      每条规则优先当前语言，其次无语言后缀；
+    平台前缀 A=全平台，T=ENABLE_CHECK_UPDATE=True，F=ENABLE_CHECK_UPDATE=False。
+
+    - 先按版本规则命中，再回落到不限版本的 ALL（与文件顺序无关）；
+    - 同一档内优先当前语言，其次无语言后缀；再优先平台专属（T/F），
+      最后按文件内自上而下；
     - 命中的行只返回该行正文，多行绝不拼接；
     - 全部未命中则返回空串（本端不该显示内容）。
-
-    兼容无定向行的旧式正文：整体不是 "# 版本：" 形式时，原样返回全部正文。
     """
     if not body:
         return ""
+    if check_update_enabled is None:
+        check_update_enabled = Config.ENABLE_CHECK_UPDATE
 
     lines = body.strip().splitlines()
-    targeted = []          # 已解析出的定向 (目标, 正文)
-    raw_lines = []         # 非定向行原文
-    for ln in lines:
+    targeted = []          # 已解析出的定向 (行序, 渠道, 版本条件, 语言, 正文)
+    for index, ln in enumerate(lines):
         m = _TARGETED_RE.match(ln.strip())
-        if m:
-            targeted.append((m.group(1).strip(), m.group(2).strip()))
+        if not m:
+            continue
+        target = m.group(1).strip()
+        text = m.group(2).strip()
+        base, target_lang = _split_target(target)
+        parsed = _parse_target_base(base)
+        if parsed is None:
+            targeted.append((index, None, None, target_lang, text))
         else:
-            raw_lines.append(ln)
+            channel, selector = parsed
+            targeted.append((index, channel, selector, target_lang, text))
 
-    # 存在定向行视为定向格式：先按版本规则命中，再回落到不限版本的 ALL
-    if targeted:
-        local = _version_tuple(local_version)
-        lang_first = lang or None
-        # 版本规则（R> / R< / R= / R精确）优先，文件内自上而下即优先级；
-        # 同一规则下优先当前语言，其次不带语言后缀的通用正文
-        for want_lang in (lang_first, None):
-            for target, text in targeted:
-                base, target_lang = _split_target(target)
-                if base == 'ALL' or target_lang != want_lang:
-                    continue
-                if _rule_matches(base, local):
-                    return text
-        # 没有命中任何版本规则：使用统一全部版本公告
-        for want_lang in (lang_first, None):
-            for target, text in targeted:
-                base, target_lang = _split_target(target)
-                if base == 'ALL' and target_lang == want_lang:
-                    return text
-        return ""  # 无匹配专属、也无 ALL：本端不该显示内容
-
-    # 无定向行：兼容老格式，返回全部正文
-    return '\n'.join(raw_lines).strip()
+    local = _version_tuple(local_version)
+    lang_first = lang or None
+    best = None    # ((优先级键), 正文)
+    for index, channel, selector, target_lang, text in targeted:
+        if channel is None:
+            continue
+        if not _channel_matches(channel, check_update_enabled):
+            continue
+        if target_lang is not None and target_lang != lang_first:
+            continue
+        if selector == 'ALL':
+            tier = 1
+        else:
+            if not _rule_matches(selector, local):
+                continue
+            tier = 0
+        lang_rank = 0 if target_lang == lang_first else 1
+        channel_rank = 0 if channel in ('T', 'F') else 1
+        key = (tier, lang_rank, channel_rank, index)
+        if best is None or key < best[0]:
+            best = (key, text)
+    return best[1] if best is not None else ""
 
 
 def fetch_announcement():
@@ -155,9 +190,11 @@ def fetch_announcement():
 
     文件格式（v1 定向投递）：
         第一行：公告批次号（如 26.12.18.1）
-        其后若干行：版本定向指令行 "# 目标:正文"，目标可带语言后缀；
+        其后若干行：版本定向指令行 "# 目标:正文"，目标为
+                     [A|T|F](ALL|R条件)[_语言]，可带语言后缀；
+                     平台前缀 A=全平台、T=GitHub 版、F=微软商店版，
                      版本条件支持 R> / R< / R= 与精确 R
-                     （如 "# ALL_zh_CN:…"、"# R>1.0.0.0_en_US:…"）
+                     （如 "# AALL_zh_CN:…"、"# TR>1.0.0.0_en_US:…"）
     返回: (批次号字符串, 各语言正文 dict) 元组
         成功: ("26.9.15.2", {"zh_CN": "中文正文", "en_US": "英文正文"})
         失败: (None, "错误描述")；格式非法: (None, None)

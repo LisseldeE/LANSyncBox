@@ -983,6 +983,9 @@ class DeliverySettingsPanel(QWidget):
         self._file_row, self._file_sw = self._make_switch_row(
             I18n.tr('delivery_file'), self._on_file_changed)
         lay.addWidget(self._file_row)
+        self._sound_row, self._sound_sw = self._make_switch_row(
+            I18n.tr('delivery_sound'), self._on_sound_changed)
+        lay.addWidget(self._sound_row)
 
         self.refresh()
 
@@ -1005,16 +1008,19 @@ class DeliverySettingsPanel(QWidget):
         self._mode.set_value(UserConfig.get_delivery_mode(), animate=False)
         self._text_sw.setChecked(UserConfig.get_delivery_text_enabled(), animate=False)
         self._file_sw.setChecked(UserConfig.get_delivery_file_enabled(), animate=False)
+        self._sound_sw.setChecked(UserConfig.get_delivery_sound_enabled(), animate=False)
         self._loading = False
         self._sync_enabled()
 
     def _sync_enabled(self):
-        """关闭总开关时内容开关保留状态并置灰"""
+        """关闭总开关时内容/提示音开关保留状态并置灰"""
         enabled = self._mode.value() != "off"
         self._text_row.setEnabled(enabled)
         self._file_row.setEnabled(enabled)
+        self._sound_row.setEnabled(enabled)
         self._text_sw.setEnabled(enabled)
         self._file_sw.setEnabled(enabled)
+        self._sound_sw.setEnabled(enabled)
 
     def _on_mode_changed(self, mode: str):
         if self._loading:
@@ -1035,6 +1041,12 @@ class DeliverySettingsPanel(QWidget):
         if self._loading:
             return
         UserConfig.set_delivery_file_enabled(checked)
+        self.changed.emit()
+
+    def _on_sound_changed(self, checked: bool):
+        if self._loading:
+            return
+        UserConfig.set_delivery_sound_enabled(checked)
         self.changed.emit()
 
 

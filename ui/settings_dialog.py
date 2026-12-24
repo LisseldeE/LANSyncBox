@@ -193,7 +193,7 @@ class SettingsDialog(QDialog):
     左侧分类菜单（常规/系统/投递/缓存）+ 右侧内容区，分类切换带淡出淡入过渡。
     - 常规：子分类「通用」= 退出房间询问（confirm_leave_no_ask 取反）、自动检查更新
       （Config.ENABLE_CHECK_UPDATE=False 时整行隐藏）；子分类「辅助」= 屏幕顶部快捷添加
-    - 系统：接收推送公告、新公告通过胶囊栏显示
+    - 系统：接收推送公告、新公告通过胶囊栏显示、公告提示音、私信提示音
     - 缓存：列出 SyncFolder 下全部一级子目录（排除 preview，含空目录与
       非房间号干扰目录），每项显示名称/占用/「清空」按钮（删除整个目录），
       右上角「缓存位置」打开位置向导、「管理文件夹」打开 SyncFolder
@@ -383,6 +383,22 @@ class SettingsDialog(QDialog):
             lambda checked: UserConfig.set_capsule_announcements(checked),
         )
         lay.addWidget(capsule_row)
+
+        # 公告提示音（关闭后公告胶囊静音）
+        sound_row, sound_sw = self._make_switch_row(
+            I18n.tr('settings_announcement_sound'),
+            UserConfig.get_announcement_sound_enabled(),
+            lambda checked: UserConfig.set_announcement_sound_enabled(checked),
+        )
+        lay.addWidget(sound_row)
+
+        # 私信提示音（关闭后收到私信不再响铃，未读角标仍正常）
+        chat_sound_row, chat_sound_sw = self._make_switch_row(
+            I18n.tr('settings_chat_sound'),
+            UserConfig.get_chat_sound_enabled(),
+            lambda checked: UserConfig.set_chat_sound_enabled(checked),
+        )
+        lay.addWidget(chat_sound_row)
 
         lay.addStretch()
         return page

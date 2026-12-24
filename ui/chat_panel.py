@@ -23,11 +23,12 @@ from PySide6.QtSvg import QSvgRenderer
 from shiboken6 import isValid
 
 from i18n import I18n
-from config import Config
+from config import Config, UserConfig
 from network.protocol import Protocol, MessageType
 from network.file_provider import pull_file
 from utils.nickname import nickname
-from ui.widgets import AnimatedButton, BUTTON_STYLES
+from utils.sound_effects import play_chat_sound
+from ui.widgets import AnimatedButton, BUTTON_STYLES, ToggleSwitch
 
 
 CHAT_TTL = 600        # 私信文件会话有效期（秒）：到期后条目变灰"已过期"
@@ -765,6 +766,15 @@ class ChatPanel(QWidget):
             f"color:{c['text']}; font-size:13px; font-weight:bold; background:transparent;")
         head.addWidget(title)
         head.addStretch()
+        self._chat_sound_label = QLabel(I18n.tr('chat_sound_toggle'))
+        self._chat_sound_label.setStyleSheet(
+            f"color:{c['muted']}; font-size:11px; background:transparent;")
+        self._chat_sound_label.setToolTip(I18n.tr('settings_chat_sound'))
+        head.addWidget(self._chat_sound_label)
+        self._chat_sound_sw = ToggleSwitch(checked=UserConfig.get_chat_sound_enabled())
+        self._chat_sound_sw.setToolTip(I18n.tr('settings_chat_sound'))
+        self._chat_sound_sw.stateChanged.connect(self._on_chat_sound_toggled)
+        head.addWidget(self._chat_sound_sw)
         self._read_all_btn = AnimatedButton(I18n.tr('chat_mark_all_read'))
         self._read_all_btn.clicked.connect(self._mark_all_read)
         head.addWidget(self._read_all_btn)
@@ -917,6 +927,7 @@ class ChatPanel(QWidget):
         self.raise_()
         self._expanded = True
         self.handle.hide()
+        self._sync_chat_sound_switch()
         self._sync_peers()
         self._update_view_state()
         self._install_outside_filter()
@@ -1098,6 +1109,16 @@ class ChatPanel(QWidget):
         self._update_view_state()
         self._update_send_btn_state()
 
+    def _on_chat_sound_toggled(self, checked: bool):
+        """私信面板顶部开关：与设置页共用 chat_sound_enabled 配置。"""
+        UserConfig.set_chat_sound_enabled(bool(checked))
+
+    def _sync_chat_sound_switch(self):
+        """展开面板时按最新配置同步开关状态（设置页可能修改过）。"""
+        self._chat_sound_sw.blockSignals(True)
+        self._chat_sound_sw.setChecked(UserConfig.get_chat_sound_enabled(), animate=False)
+        self._chat_sound_sw.blockSignals(False)
+
     def _mark_all_read(self):
         """全部已读：清空所有端未读，刷新列表徽标与收起点角标。"""
         for entry in self._peers.values():
@@ -1122,6 +1143,7 @@ class ChatPanel(QWidget):
         if row is not None:
             row.set_unread(entry['unread'])
         self._refresh_handle_badge()
+        play_chat_sound()
 
     # ---- 消息渲染 ----
 
