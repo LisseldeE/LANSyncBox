@@ -19,7 +19,6 @@ _IDLE_W = 480        # 闲置时的中心段宽度（左右留白，不遮挡全
 _ANIM_MS = 260       # 展开/收起时长（OutCubic），匹配项目偏好
 _WIDTH_MS = 110      # 内容切换时胶囊宽度伸缩时长（内容即时呈现，宽度平滑到位）
 _TOP_GAP = 0         # 距屏幕可用区顶部的静止间距 → 0 即顶在屏幕最顶部
-_HINT_TEXT = "松开以添加文件到同步列表"
 _PLUS_W = 20         # idle 加号图标宽度（作为布局子件占位，文字永远在其右侧）
 _TITLE_MAX_W = 160   # 进度态文件名最大宽度（过长时省略，防止进度条被挤出胶囊）
 _PROGRESS_W = 420    # 进度态胶囊舒适宽度：给文件名与进度条充足呼吸空间
@@ -188,7 +187,10 @@ class _Pill(QWidget):
     def set_idle(self, count: int):
         """回到初始：加号 + 松开添加提示"""
         self._state = self.STATE_IDLE
-        text = _HINT_TEXT if count <= 1 else f"松开以添加 {count} 个文件到同步列表"
+        if count <= 1:
+            text = I18n.tr('drop_zone_hint_single')
+        else:
+            text = I18n.tr('drop_zone_hint_multi', count=count)
         el = self._elide_text(text, 460)
 
         self._title.setText(el)
@@ -314,7 +316,7 @@ class _PlusIcon(QWidget):
 
 # --------------------------------------------------------- 对勾绘制动画（同 capsule_notification）
 class _CheckMark(QWidget):
-    """自绘对钩动画（从左上到右下线性绘制，描边随进度生长）。"""
+    """自绘对钩动画：淡绿软圆底 + 细描边对钩（方案 A），描边随进度生长。"""
 
     def __init__(self, size=28, parent=None):
         super().__init__(parent)
@@ -333,24 +335,29 @@ class _CheckMark(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
+        w, h = self.width(), self.height()
+        dark = _is_dark()
+        s = w / 24.0   # 以 24px 设计稿等比映射到实际尺寸
+
+        # 淡绿软圆底：托住对钩形成轻徽章感（浅色 14% / 深色 18% 绿）
         p.setPen(Qt.NoPen)
-        # 圆底
-        p.setBrush(QColor("#51cf66"))
-        p.drawEllipse(QRectF(0, 0, self.width(), self.height()))
+        p.setBrush(QColor(81, 207, 102, 46) if dark else QColor(47, 158, 68, 36))
+        p.drawEllipse(QPointF(w / 2.0, h / 2.0), 11.0 * s, 11.0 * s)
 
-        # 对钩折线路径
+        # 对钩折线路径（细描边，圆头圆角）
         path = QPainterPath()
-        path.moveTo(self.width() * 0.28, self.height() * 0.52)
-        path.lineTo(self.width() * 0.44, self.height() * 0.68)
-        path.lineTo(self.width() * 0.73, self.height() * 0.36)
+        path.moveTo(7.6 * s, 12.4 * s)
+        path.lineTo(10.5 * s, 15.3 * s)
+        path.lineTo(16.4 * s, 8.9 * s)
 
-        pen = QPen(QColor("#ffffff"), 3)
+        # 描边：柔和绿（浅色取深一档保证白底可读，深色取亮一档）
+        pen = QPen(QColor("#51cf66") if dark else QColor("#2f9e44"), 2.2 * s)
         pen.setCapStyle(Qt.RoundCap)
         pen.setJoinStyle(Qt.RoundJoin)
-        # 用裁剪来限制已绘制部分：仅绘制矩形 (0,0)->(宽, 高*进度) 内的对钩
         p.setPen(pen)
+        # 用裁剪来限制已绘制部分：仅绘制矩形 (0,0)->(宽, 高*进度) 内的对钩
         p.save()
-        clip = QRectF(0, 0, self.width(), self.height() * self._progress)
+        clip = QRectF(0, 0, w, h * self._progress)
         p.setClipRect(clip)
         p.drawPath(path)
         p.restore()
@@ -358,8 +365,8 @@ class _CheckMark(QWidget):
 
 
 class _ProgressBar(QWidget):
-    """自绘进度条：填充严格从自身左缘(0%)延展到右缘(100%)，无前后空档；
-    百分比文字居中自绘，避免 QProgressBar 轨道内缩及文字丢失问题。"""
+    """自绘细进度条（6px 纯色，无渐变）：填充严格从自身左缘(0%)延展到右缘(100%)；
+    百分比文字置于细条右侧，避免 QProgressBar 轨道内缩及文字丢失问题。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -385,41 +392,42 @@ class _ProgressBar(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         w, h = self.width(), self.height()
-        r = h / 2.0
-        track = QRectF(0.5, 0.5, w - 1.0, h - 1.0)
         dark = self._is_dark()
 
-        # 轨道（淡灰，随主题微调）
+        # 百分比文字置于细条右侧，不再把文字压在粗条内部
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        font.setWeight(QFont.DemiBold)
+        p.setFont(font)
+        fm = QFontMetrics(font)
+        text = fm.elidedText(self._text, Qt.ElideRight, max(10, w - 40))
+        text_w = fm.horizontalAdvance(text)
+        gap = 10.0
+        track_w = max(0.0, w - text_w - gap)
+
+        # 细轨道（6px，垂直居中，淡灰随主题自然融合）
+        bar_h = 6.0
+        r = bar_h / 2.0
+        track = QRectF(0.0, (h - bar_h) / 2.0, track_w, bar_h)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(150, 160, 175, 60) if dark else QColor(150, 160, 175, 40))
+        p.setBrush(QColor(120, 120, 120, 60 if dark else 46))
         p.drawRoundedRect(track, r, r)
 
-        # 填充：从左缘起 0 -> w*frac，用轨道圆角裁剪，前缘/后缘满铺
-        fw = w * self._frac
+        # 纯色填充（无渐变）：从左缘起沿轨道圆角裁剪，前缘/后缘满铺
+        fw = track_w * self._frac
         if fw > 0.0:
             p.save()
             path = QPainterPath()
             path.addRoundedRect(track, r, r)
             p.setClipPath(path)
-            grad = QLinearGradient(0, 0, 0, h)
-            grad.setColorAt(0.0, QColor("#a9d9ff" if not dark else "#7cc4fc"))
-            grad.setColorAt(1.0, QColor("#4aa4e8"))
-            p.setBrush(grad)
-            p.drawRect(QRectF(0.0, 0.0, fw, h))
+            p.fillRect(QRectF(track.x(), track.y(), fw, bar_h),
+                       QColor("#4b98ea") if dark else QColor("#2476d6"))
             p.restore()
 
-        # 居中百分比文字：用每主题单一颜色，保证在轨道与填充上都有足够对比，
-        # 不在 50% 文字交界处随填充前沿做颜色硬切（那会在同一像素产生一次观感卡顿）。
-        # 深色主题数字用白、浅色主题用深海军蓝，均可在灰轨道与蓝填充上清晰识读。
-        font = QFont(self.font())
-        font.setPointSizeF(9.0)
-        font.setWeight(QFont.DemiBold)
-        p.setFont(font)
-        fm = QFontMetrics(font)
-        text = fm.elidedText(self._text, Qt.ElideRight, max(10, w - 12))
-        pen = QColor("#ffffff") if dark else QColor("#0b2a47")
-        p.setPen(pen)
-        p.drawText(track, Qt.AlignCenter, text)
+        # 百分比文字：右对齐、垂直居中
+        p.setPen(QColor("#ffffff") if dark else QColor("#1c2733"))
+        p.drawText(QRectF(track_w + gap, 0.0, text_w, h),
+                   int(Qt.AlignRight | Qt.AlignVCenter), text)
         p.end()
 
 

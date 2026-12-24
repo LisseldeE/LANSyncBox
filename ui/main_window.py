@@ -38,8 +38,8 @@ def _render_megaphone_icon(color: str) -> QPixmap:
     """渲染公告喇叭线条图标（2 倍尺寸保证高分屏清晰）"""
     svg = ('<svg viewBox="0 0 24 24" fill="none" stroke="%C%" stroke-width="1.8" '
            'stroke-linecap="round" stroke-linejoin="round">'
-           '<path d="M3 11v2a1 1 0 0 0 1 1h2l7 4V6L6 10H4a1 1 0 0 0-1 1z"/>'
-           '<path d="M14 9.5a3 3 0 0 1 0 5"/></svg>')
+           '<path d="m3 11 18-5v12L3 14z"/>'
+           '<path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>')
     renderer = QSvgRenderer(bytearray(svg.replace('%C%', color).encode('utf-8')))
     pix = QPixmap(32, 32)
     pix.fill(Qt.transparent)

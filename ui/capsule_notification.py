@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QApplication, QWidget, QFrame, QVBoxLayout, QHBoxLayout, QLabel,
     QProgressBar, QPushButton, QSizePolicy, QGraphicsOpacityEffect,
 )
+from PySide6.QtSvg import QSvgRenderer
 from config import Config
 from i18n import I18n
 from utils.sound_effects import play_announcement_sound, play_delivery_sound
@@ -193,7 +194,7 @@ class _ElideLabel(QLabel):
 
 
 class _CheckMark(QWidget):
-    """状态图标：绿色圆底对钩（完成态，描边随进度生长）。"""
+    """状态图标：淡底软圆 + 细描边对钩（完成=绿，取消=红，描边随进度生长）。"""
 
     def __init__(self, size=28, color="#51cf66", parent=None):
         super().__init__(parent)
@@ -202,7 +203,7 @@ class _CheckMark(QWidget):
         self._color = QColor(color)
 
     def set_color(self, color: str):
-        """设置对钩底色（完成=绿，取消=红）。"""
+        """设置对钩主色（完成=绿，取消=红）。"""
         self._color = QColor(color)
         self.update()
 
@@ -218,22 +219,33 @@ class _CheckMark(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
-        p.setPen(Qt.NoPen)
         w, h = self.width(), self.height()
-        # 圆底
-        p.setBrush(self._color)
-        p.drawEllipse(QRectF(0, 0, w, h))
+        dark = QApplication.palette().color(QPalette.Window).lightness() < 128
+        s = w / 24.0   # 以 24px 设计稿等比映射到实际尺寸
+        # 浅色压深一档保证白底可读，深色沿用原色；完成绿与其余状态图标统一为 #2f9e44
+        if dark:
+            stroke = QColor(self._color)
+        elif self._color.name() == "#51cf66":
+            stroke = QColor("#2f9e44")
+        else:
+            stroke = QColor(self._color).darker(130)
 
-        # 对钩折线路径
+        # 淡底软圆：托住对钩形成轻徽章感（深浅主题分别 46/36 透明度）
+        fill = QColor(stroke)
+        fill.setAlpha(46 if dark else 36)
+        p.setPen(Qt.NoPen)
+        p.setBrush(fill)
+        p.drawEllipse(QPointF(w / 2.0, h / 2.0), 11.0 * s, 11.0 * s)
+
+        # 对钩细描边折线
         path = QPainterPath()
-        path.moveTo(w * 0.28, h * 0.52)
-        path.lineTo(w * 0.44, h * 0.68)
-        path.lineTo(w * 0.73, h * 0.36)
+        path.moveTo(7.6 * s, 12.4 * s)
+        path.lineTo(10.5 * s, 15.3 * s)
+        path.lineTo(16.4 * s, 8.9 * s)
 
-        pen = QPen(QColor("#ffffff"), 3)
+        pen = QPen(stroke, 2.2 * s)
         pen.setCapStyle(Qt.RoundCap)
         pen.setJoinStyle(Qt.RoundJoin)
-        # 用 pathElementAt 按进度截取局部路径长度无法直接实现，改用蒙版实现逐段生长
         p.setPen(pen)
         # 用裁剪来限制已绘制部分：仅绘制矩形 (0,0)->(宽, 高*进度) 内的对钩
         p.save()
@@ -244,24 +256,88 @@ class _CheckMark(QWidget):
         p.end()
 
 
-class _TagDot(QWidget):
-    """胶囊标签前置小圆点。"""
+_TAG_ICON_PATHS = {
+    # 公告：手持喇叭（方案 A1）
+    "announcement": (
+        '<path d="m3 11 18-5v12L3 14z"/>'
+        '<path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>'
+    ),
+    # 投递：链环（方案 N2），双向语义、无方向感
+    "delivery": (
+        '<path d="M9 17H7A5 5 0 0 1 7 7h2"/>'
+        '<path d="M15 7h2a5 5 0 1 1 0 10h-2"/>'
+        '<path d="M8 12h8"/>'
+    ),
+}
 
-    def __init__(self, size=6, color="#1f6fc5", parent=None):
+
+class _TagIcon(QWidget):
+    """胶囊标签前置线条图标：公告=手持喇叭 A1，投递=链环 N2，矢量绘制随主题换色。"""
+
+    def __init__(self, size=12, color="#1f6fc5", kind="delivery", parent=None):
         super().__init__(parent)
         self.setFixedSize(size, size)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
         self._color = QColor(color)
+        self._kind = kind
+        self._renderer = None
+        self._build()
+
+    def _build(self):
+        paths = _TAG_ICON_PATHS.get(self._kind, _TAG_ICON_PATHS["delivery"])
+        # 链环线段较细密，描边略加粗以保证 12px 下的清晰度
+        stroke_w = 2.5 if self._kind == "announcement" else 2.8
+        svg = ('<svg viewBox="0 0 24 24" fill="none" stroke="%s" stroke-width="%.1f" '
+               'stroke-linecap="round" stroke-linejoin="round">%s</svg>') % (
+            self._color.name(), stroke_w, paths)
+        self._renderer = QSvgRenderer(bytearray(svg.encode('utf-8')))
+
+    def set_kind(self, kind: str):
+        if kind == self._kind:
+            return
+        self._kind = kind
+        self._build()
+        self.update()
 
     def set_color(self, color: str):
-        self._color = QColor(color)
+        c = QColor(color)
+        if c == self._color:
+            return
+        self._color = c
+        self._build()
         self.update()
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
+        if self._renderer is not None:
+            self._renderer.render(p, QRectF(self.rect()))
+        p.end()
+
+
+class _TagPlate(QWidget):
+    """胶囊标签容器：公告与投递共用同款淡蓝软底胶囊底板（方案 B）。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._plate_on = False
+        self._plate_color = QColor(0, 0, 0, 0)
+
+    def set_plate(self, on: bool, color: QColor = None):
+        self._plate_on = bool(on)
+        if color is not None:
+            self._plate_color = QColor(color)
+        self.update()
+
+    def paintEvent(self, event):
+        if not self._plate_on:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
         p.setPen(Qt.NoPen)
-        p.setBrush(self._color)
-        p.drawEllipse(self.rect())
+        p.setBrush(self._plate_color)
+        r = self.height() / 2.0
+        p.drawRoundedRect(QRectF(self.rect()), r, r)
         p.end()
 
 
@@ -363,22 +439,26 @@ class _CapsuleItem(QFrame):
         # 内容容器：把图标/文本/进度条包在一起（不套透明度效果，避免嵌套冲突）
         self._content = QWidget(self)
         inner = QHBoxLayout(self._content)
-        inner.setContentsMargins(22, 11, 22, 11)
-        inner.setSpacing(13)
+        inner.setContentsMargins(11, 11, 11, 11)
+        inner.setSpacing(9)
+        self._inner_layout = inner
 
-        # 系列标签：左侧“色点 + 投递/公告”标识（所有胶囊共有，常驻显示）
-        self._tag_dot = _TagDot(6)
+        # 系列标签：左侧“链环/喇叭图标 + 投递/公告”标识（所有胶囊共有，常驻显示）
+        self._tag_icon = _TagIcon(12, kind="delivery")
+        self._tag_plate_color = QColor("#e8f2fd")
         self._tag = QLabel(I18n.tr('capsule_tag_delivery'))
         self._tag.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         self._tag.setFixedHeight(22)
         # Fixed：横向永不拉伸——接管短名文件后胶囊内出现多余空间时，
         # 不得把"投递"标识拉长来填充右侧空缺
         self._tag.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self._tag_box = QWidget(self._content)
+        self._tag_box = _TagPlate(self._content)
+        self._tag_box.set_plate(True, self._tag_plate_color)
         tag_lay = QHBoxLayout(self._tag_box)
-        tag_lay.setContentsMargins(0, 0, 0, 0)
-        tag_lay.setSpacing(6)
-        tag_lay.addWidget(self._tag_dot, 0, Qt.AlignVCenter)
+        tag_lay.setContentsMargins(8, 0, 8, 0)
+        tag_lay.setSpacing(4)
+        self._tag_layout = tag_lay
+        tag_lay.addWidget(self._tag_icon, 0, Qt.AlignVCenter)
         tag_lay.addWidget(self._tag, 0, Qt.AlignVCenter)
         self._tag_box.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         inner.addWidget(self._tag_box, 0, Qt.AlignVCenter)
@@ -548,6 +628,7 @@ class _CapsuleItem(QFrame):
         self._hint_mode = True
         self._tag.setText(I18n.tr('announcement'))
         self._tag.setVisible(True)
+        self._set_tag_kind(True)
         # 全量显示：解除标题 320px 宽度上限（超出屏幕宽时才由 _screen_max_w 兜底省略）
         self._title.set_max_width(100000)
         self._title.setText(text)
@@ -951,17 +1032,27 @@ class _CapsuleItem(QFrame):
         if self._receive_btn is not None:
             self._receive_btn.setVisible(False)
         self._icon.set_color("#51cf66")
+        self._set_tag_kind(False)
         self._queue_waiting = 0
         self._transferring = False
+
+    def _set_tag_kind(self, announce: bool):
+        """切换标签图标：公告=喇叭 A1，投递=链环 N2。
+
+        两种标签共用同款淡蓝软底胶囊：底板高 22px、内部左右 8px、图标与文字间距 4px；
+        内容区统一 11px 四边距（底板距胶囊左右边缘 11px，垂直居中；正文右侧距胶囊边缘 11px）。
+        """
+        self._tag_icon.set_kind("announcement" if announce else "delivery")
 
     def _stop_all(self):
         self._anim.stop()
         self._check_anim.stop()
         self._resize_group.stop()
         # 公告提示态会换用“公告”标签并放开标题宽度上限；其余任何状态进入时
-        # 一律复位为“投递”标签 + 标题 320px 省略上限
+        # 一律复位为“投递”标签（链环）+ 标题 320px 省略上限
         self._tag.setText(I18n.tr('capsule_tag_delivery'))
         self._tag.setVisible(True)
+        self._set_tag_kind(False)
         self._title.set_max_width(320)
         # Linux"接收"按钮仅在可用态展示：进入提示/错误/公告/询问/传输态前隐藏
         if self._receive_btn is not None:
@@ -1004,19 +1095,22 @@ class _CapsuleItem(QFrame):
             track, fill = "#3a3a3e", "#4b98ea"
             primary, primary_hover = "#2f7ed8", "#3d8be4"
             danger, danger_hover = "#d64a4d", "#c73e41"
+            self._tag_plate_color = QColor(98, 169, 242, 41)   # 16% 淡蓝
         else:
             title, hint, accent = "#1c1c1f", "#68686d", "#1f6fc5"
             error = "#c9470f"
             track, fill = "#e7e7ea", "#2476d6"
             primary, primary_hover = "#1f73cb", "#1c68b8"
             danger, danger_hover = "#d43f43", "#c03438"
+            self._tag_plate_color = QColor("#e8f2fd")
         self._error_color = error
         self._title.setStyleSheet(f"color: {title}; font-size: 13px; font-weight: 600;")
         self._hint.setStyleSheet(f"color: {hint}; font-size: 11px;")
         self._tag.setStyleSheet(
             f"color: {accent}; background: transparent; border: none;"
             f"font-size: 11px; font-weight: 700; letter-spacing: 1px;")
-        self._tag_dot.set_color(accent)
+        self._tag_icon.set_color(accent)
+        self._tag_box.set_plate(True, self._tag_plate_color)
         self._bar_style(title, hint, track, fill)
 
         def _btn_css(bg: str, hover: str) -> str:

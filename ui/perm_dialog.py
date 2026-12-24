@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QWidget, QApplication
 )
 from PySide6.QtCore import Qt, QTimer, QEvent
-from PySide6.QtGui import QPalette, QColor, QPainter
+from PySide6.QtGui import QPalette, QColor, QPainter, QFont, QFontMetrics
 
 from i18n import I18n
 from ui.sync_window import PermSegmentedControl
@@ -33,8 +33,8 @@ class PermManageDialog(QDialog):
         self.setWindowTitle(I18n.tr('perm_dialog_title'))
         # 非模态面板：带系统关闭按钮，不阻塞主窗口
         self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
-        self.setMinimumWidth(340)
-        self.setMaximumWidth(420)
+        self.setMinimumSize(460, 580)
+        self.setMaximumWidth(580)
 
         self._rows = {}          # client_id -> {label, seg}
         self._state_label = None
@@ -55,15 +55,35 @@ class PermManageDialog(QDialog):
 
     # ---------- UI ----------
 
+    def _make_perm_seg(self) -> PermSegmentedControl:
+        """统一尺寸的只读/读写胶囊（随面板整体放大）。
+
+        宽度按当前语言文案实测自适应（中文基准 112px，英文等较长文案自动加宽），
+        避免固定宽度下「Read-only / Read-write」被半区裁切。
+        """
+        seg = PermSegmentedControl()
+        font = QFont(seg.font())
+        font.setPixelSize(12)
+        seg.setFont(font)
+        fm = QFontMetrics(font)
+        text_w = max(
+            fm.horizontalAdvance(I18n.tr('perm_read_only')),
+            fm.horizontalAdvance(I18n.tr('perm_read_write')),
+        )
+        # 每半区内气泡左右留白 3px，文字两侧各留约 12px，再取 112px 作为下限
+        seg_w = max(112, 2 * (text_w + 12) + 6)
+        seg.setFixedSize(seg_w, 28)
+        return seg
+
     def _init_ui(self):
         layout = QVBoxLayout(self)
-        layout.setSpacing(8)
-        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(10)
+        layout.setContentsMargins(20, 16, 20, 16)
 
         # 标题
         title_label = QLabel(I18n.tr('perm_dialog_title'))
         title_label.setStyleSheet("""
-            QLabel { font-size: 15px; font-weight: bold; color: #339af0; }
+            QLabel { font-size: 17px; font-weight: bold; color: #339af0; }
         """)
         layout.addWidget(title_label)
 
@@ -73,12 +93,11 @@ class PermManageDialog(QDialog):
         default_label = QLabel(I18n.tr('perm_default_label'))
         dark = self._is_dark()
         default_label.setStyleSheet(
-            f"font-size: 12px; color: {'#a0a0a0' if dark else '#495057'};"
+            f"font-size: 13px; color: {'#a0a0a0' if dark else '#495057'};"
         )
         default_row.addWidget(default_label)
         default_row.addStretch()
-        self._default_seg = PermSegmentedControl()
-        self._default_seg.setFixedWidth(100)
+        self._default_seg = self._make_perm_seg()
         self._default_seg.set_perm(self.server.default_perm, animate=False)
         self._default_seg.perm_switch_requested.connect(self._on_default_perm_requested)
         default_row.addWidget(self._default_seg)
@@ -98,19 +117,32 @@ class PermManageDialog(QDialog):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        # 细圆角浮动滚动条：去掉系统经典箭头与轨道槽，跟随深浅主题
+        sb_handle = "#5c5c63" if dark else "#c4c4c9"
+        sb_hover = "#787880" if dark else "#a8a8ae"
+        scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollBar:vertical { background: transparent; width: 8px; margin: 2px 0; }"
+            f"QScrollBar::handle:vertical {{ background: {sb_handle};"
+            " border-radius: 3px; min-height: 36px; margin: 0 1px; }"
+            f"QScrollBar::handle:vertical:hover {{ background: {sb_hover}; }}"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical"
+            " { height: 0; background: none; border: none; }"
+            "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical"
+            " { background: transparent; }"
+        )
 
         self._list_container = QWidget()
         self._list_layout = QVBoxLayout(self._list_container)
         self._list_layout.setContentsMargins(0, 0, 0, 0)
-        self._list_layout.setSpacing(6)
+        self._list_layout.setSpacing(7)
         self._list_layout.addStretch()
         scroll.setWidget(self._list_container)
         layout.addWidget(scroll, stretch=1)
 
         # 底部状态提示（轻量反馈，短暂显示后自动清空）
         self._state_label = QLabel('')
-        self._state_label.setStyleSheet("font-size: 11px; color: #868e96;")
+        self._state_label.setStyleSheet("font-size: 12px; color: #868e96;")
         self._state_label.setWordWrap(True)
         layout.addWidget(self._state_label)
 
@@ -123,7 +155,7 @@ class PermManageDialog(QDialog):
         # 只钉宽度、高度交由样式内边距决定：固定 30px 会把文字底部裁掉
         close_btn = AnimatedButton(I18n.tr('close'))
         close_btn.setCursor(Qt.PointingHandCursor)
-        close_btn.setFixedWidth(100)
+        close_btn.setFixedWidth(112)
         close_btn.setStyleSheet(BUTTON_STYLES['secondary'])
         close_btn.clicked.connect(self.close)
         btn_row = QHBoxLayout()
@@ -160,7 +192,7 @@ class PermManageDialog(QDialog):
         empty_visible = not entries
         if self._empty_label is None:
             self._empty_label = QLabel(I18n.tr('perm_dialog_empty'))
-            self._empty_label.setStyleSheet("font-size: 12px; color: #adb5bd;")
+            self._empty_label.setStyleSheet("font-size: 13px; color: #adb5bd;")
             self._empty_label.setAlignment(Qt.AlignCenter)
             self._list_layout.insertWidget(0, self._empty_label)
         self._empty_label.setVisible(empty_visible)
@@ -169,20 +201,19 @@ class PermManageDialog(QDialog):
         """添加一个连接端行：端昵称（未登记 end_id 时回退 IP）+ 权限胶囊"""
         row = QWidget()
         row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(4, 2, 4, 2)
-        row_layout.setSpacing(8)
+        row_layout.setContentsMargins(6, 3, 6, 3)
+        row_layout.setSpacing(10)
 
         nick_label = QLabel()
         dark = self._is_dark()
         nick_label.setStyleSheet(
-            f"font-size: 12px; color: {'#a0a0a0' if dark else '#495057'};"
+            f"font-size: 13px; color: {'#a0a0a0' if dark else '#495057'};"
         )
         row_layout.addWidget(nick_label)
 
         row_layout.addStretch()
 
-        seg = PermSegmentedControl()
-        seg.setFixedWidth(100)
+        seg = self._make_perm_seg()
         seg.set_perm(info.get('perm', "rw"), animate=False)
         seg.perm_switch_requested.connect(
             lambda perm, cid=client_id: self._on_perm_requested(cid, perm)

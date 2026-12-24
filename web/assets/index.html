@@ -27,6 +27,7 @@ try {
   --accent-soft: #e7f5ff;
   --danger: #fa5252;
   --success: #40c057;
+  --sync-done: #2f9e44;
   --sel: #dee2e6;
   --folder: #d9a441;
   --shadow: 0 12px 32px rgba(15, 23, 42, .18);
@@ -45,6 +46,7 @@ try {
   --text: #e9ecef;
   --text-2: #9a9ea6;
   --text-3: #6c7078;
+  --sync-done: #51cf66;
   --accent-soft: rgba(51, 154, 240, .14);
   --sel: #3a3a3e;
   --folder: #e0b45c;
@@ -124,7 +126,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; touch-action:
   font-size: 11px;
   white-space: nowrap;
 }
-.sync-icon { display: grid; place-items: center; width: 12px; height: 12px; flex: 0 0 auto; color: var(--success); }
+.sync-icon { display: grid; place-items: center; width: 12px; height: 12px; flex: 0 0 auto; color: var(--sync-done); }
 .sync-icon svg { width: 12px; height: 12px; }
 .chip.syncing { color: var(--accent); background: var(--accent-soft); }
 .chip.syncing .sync-icon { color: var(--accent); animation: spin 1.1s linear infinite; }
@@ -922,7 +924,7 @@ const ICON = {
   moon: svg('<path d="M20 14.5A8 8 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>'),
   sync: svg('<path d="M4.2 12a7.8 7.8 0 0 1 13.3-5.5"/><path d="M17.5 2.9v3.7h-3.7"/><path d="M19.8 12a7.8 7.8 0 0 1-13.3 5.5"/><path d="M6.5 21.1v-3.7h3.7"/>', 12),
   wait: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.4V12l3.1 1.9"/>', 12),
-  synced: svg('<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m7.6 12.3 2.9 2.9 5.9-6" stroke="#ffffff" stroke-width="2.1"/>', 12),
+  synced: svg('<circle cx="12" cy="12" r="10" fill="currentColor" fill-opacity=".18" stroke="none"/><path d="m7.6 12.3 2.9 2.9 5.9-6" stroke-width="2.2"/>', 12),
   warn: svg('<path d="M12 3.5 21 20H3z"/><path d="M12 9.5v4.5"/><path d="M12 17h.01"/>', 15),
   error: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5h.01"/>', 15)
 };

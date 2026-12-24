@@ -116,7 +116,7 @@ class AboutDialog(QDialog):
 
         link_layout.addSpacing(20)  # 两个链接之间间距
 
-        # 支持作者链接
+        # 赞助作者链接
         support_label = ClickableLabel(
             I18n.tr('about_support_author'),
             normal_color="#339af0",
@@ -220,7 +220,7 @@ class AboutDialog(QDialog):
         QDesktopServices.openUrl(QUrl("https://lansyncbox.com"))
 
     def _open_support(self, event):
-        """打开爱发电赞助页（支持作者）"""
+        """打开爱发电赞助页（赞助作者）"""
         QDesktopServices.openUrl(QUrl("https://ifdian.net/a/lisseldee"))
 
     def _open_terms(self, event):

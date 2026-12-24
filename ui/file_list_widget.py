@@ -120,9 +120,9 @@ _SVG_SYNC_ARROWS = (
 )
 _SVG_SYNC_DONE = (
     '<svg viewBox="2 2 20 20">'
-    '<circle cx="12" cy="12" r="10" fill="%C%"/>'
-    '<path d="M7.6 12.3l2.9 2.9 5.9-6" fill="none" stroke="#ffffff" '
-    'stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    '<circle cx="12" cy="12" r="10" fill="%C%" fill-opacity="0.18"/>'
+    '<path d="M7.6 12.3l2.9 2.9 5.9-6" fill="none" stroke="%C%" '
+    'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 )
 _SVG_SYNC_WAIT = (
     '<svg viewBox="2.5 2.5 19 19" fill="none" stroke="%C%" stroke-width="2" '
@@ -135,7 +135,7 @@ class SyncStatusChip(QWidget):
     """文件列表操作栏右侧的总体同步状态指示（三态）。
 
     - syncing：蓝色双箭头圆环，持续旋转
-    - synced：绿色圆形底板 + 白色对勾
+    - synced：淡绿软圆 + 绿色对钩（与胶囊完成态同款）
     - waiting：灰色时钟（仅本端在线、无对端可同步）
     状态切换用交叉淡入 + 图标轻微缩放过渡；宽度固定为三态文本最大宽度，
     切换时不会把「已选 N 项」挤动。
@@ -164,7 +164,7 @@ class SyncStatusChip(QWidget):
         self._text_color = QColor("#9a9ea6" if dark else "#6c757d")
         self._icon_color = {
             'syncing': '#4dabf7',
-            'synced': '#40c057',
+            'synced': '#51cf66' if dark else '#2f9e44',
             'waiting': '#8a919b' if dark else '#adb5bd',
         }
         self._labels = {
