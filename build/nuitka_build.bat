@@ -11,7 +11,12 @@ set APPVER=%APPVER:R=%
 if "%APPVER%"=="" set "APPVER=1.2.2.0"
 echo Version: %APPVER%
 
-python -u -m nuitka --standalone --assume-yes-for-downloads --windows-console-mode=disable --noinclude-pytest-mode=nofollow --noinclude-setuptools-mode=nofollow --noinclude-unittest-mode=nofollow --enable-plugin=pyside6 --include-qt-plugins=multimedia --include-package=certifi --include-package-data=certifi --include-package=comtypes --include-package=cryptography --include-package=uvicorn --include-package-data=web --nofollow-import-to=PIL --output-dir=".\dist" --windows-icon-from-ico="..\icon.ico" --company-name="Lisselde_E" --product-name="LANSyncBox" --file-description="LANSyncBox" --product-version="%APPVER%" --file-version="%APPVER%" --copyright="Copyright (c) 2026 Lisselde_E" --include-data-file="..\icon.ico"="icon.ico" --remove-output --show-progress --show-memory --jobs=4 --zig "..\LANSyncBox.py"
+REM Use the MSVC toolchain (cl) for the Windows build.
+REM CI release pins cl 14.5 (the compiler used by the working R1.2.7.0 build).
+REM Local builds use the newest installed MSVC (14.3 on the dev machine).
+set "MSVC_OPT=--msvc=latest"
+if /i "%~1"=="ci" set "MSVC_OPT=--msvc=14.5"
+python -u -m nuitka --standalone --assume-yes-for-downloads --windows-console-mode=disable --noinclude-pytest-mode=nofollow --noinclude-setuptools-mode=nofollow --noinclude-unittest-mode=nofollow --enable-plugin=pyside6 --include-qt-plugins=multimedia --include-package=certifi --include-package-data=certifi --include-package=comtypes --include-package=cryptography --include-package=uvicorn --include-package-data=web --nofollow-import-to=PIL --output-dir=".\dist" --windows-icon-from-ico="..\icon.ico" --company-name="Lisselde_E" --product-name="LANSyncBox" --file-description="LANSyncBox" --product-version="%APPVER%" --file-version="%APPVER%" --copyright="Copyright (c) 2026 Lisselde_E" --include-data-file="..\icon.ico"="icon.ico" --remove-output --show-progress --show-memory --jobs=4 %MSVC_OPT% "..\LANSyncBox.py"
 if errorlevel 1 (
   echo [ERROR] Nuitka build failed.
   if "%~1"=="" pause
