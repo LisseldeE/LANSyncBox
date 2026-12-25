@@ -22,7 +22,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from starlette.responses import FileResponse, JSONResponse, Response
 
-from config import Config
+from config import Config, UserConfig
 from sync.file_manager import safe_rmtree
 from web.bridge import WebToolBridge
 
@@ -34,6 +34,16 @@ MAX_SEARCH_RESULTS = 200       # 搜索最多返回条数（与桌面端一致�
 MAX_SEARCH_ENTRIES = 20000     # 搜索最多扫描条目数
 MAX_SEARCH_SECONDS = 5.0       # 搜索最长时间预算
 _ASSET_PATH = Path(__file__).resolve().parent / 'assets' / 'index.html'
+_I18N_PATH = Path(__file__).resolve().parent / 'assets' / 'i18n.js'
+
+
+def _ui_language() -> str:
+    """读取桌面端当前界面语言，映射到 Web UI 支持的语言代码。"""
+    try:
+        lang = str(UserConfig.get_language() or '').strip().lower()
+    except Exception:
+        lang = ''
+    return 'en_US' if lang.startswith('en') else 'zh_CN'
 
 
 def _is_private_ip(ip: str) -> bool:
@@ -403,7 +413,20 @@ class MobileWebService:
         def index():
             if not self._asset.is_file():
                 return Response('页面资源缺失', status_code=500, media_type='text/plain')
-            return FileResponse(str(self._asset), media_type='text/html',
+            try:
+                html = self._asset.read_text(encoding='utf-8')
+            except OSError:
+                return Response('页面资源缺失', status_code=500, media_type='text/plain')
+            # 按桌面端语言注入 Web UI 语言，首屏即按对应语言渲染
+            html = html.replace('__LSB_LANG__', _ui_language())
+            return Response(html, media_type='text/html',
+                            headers={'Cache-Control': 'no-store'})
+
+        @app.get('/i18n.js')
+        def i18n_js():
+            if not _I18N_PATH.is_file():
+                return Response('', status_code=404, media_type='application/javascript')
+            return FileResponse(str(_I18N_PATH), media_type='application/javascript',
                                 headers={'Cache-Control': 'no-store'})
 
         @app.get('/favicon.ico')
@@ -461,6 +484,7 @@ class MobileWebService:
                 'readonly': bool(state.get('readonly', False)),
                 'version': self._version,
                 'port': self._port,
+                'lang': _ui_language(),
                 'addresses': [f'http://{ip}:{self._port}/' for ip in self.local_ips()],
             }
             return info_data

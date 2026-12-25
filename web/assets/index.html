@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-lsb-lang="__LSB_LANG__">
 <head>
 <meta charset="utf-8">
+<script src="/i18n.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff" id="themeColor">
 <script>
@@ -258,6 +259,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; touch-action:
   line-height: 1.2;
 }
 .act svg { width: 17px; height: 17px; }
+html[lang="en"] .act { width: 56px; }
 .act:hover { background: var(--surface-2); color: var(--text); }
 .act:disabled { color: var(--text-3); pointer-events: none; }
 .act.danger:not(:disabled) { color: var(--danger); }
@@ -907,6 +909,10 @@ button { background: none; border: 0; padding: 0; cursor: pointer; touch-action:
 <script>
 const $ = (s) => document.querySelector(s);
 
+const I18N = window.LSB_I18N;
+const T = (s, vars) => I18N.t(s, vars);
+I18N.apply();
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const svg = (inner, size) => `<svg viewBox="0 0 24 24" width="${size || 20}" height="${size || 20}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
@@ -951,7 +957,7 @@ async function api(url, opts = {}) {
     res = await fetch(url, init);
   } catch (e) {
     // 连不上服务：桌面端已关闭「手机访问」，或网络断开
-    const err = new Error("无法连接到电脑端");
+    const err = new Error(T("无法连接到电脑端"));
     err.status = 0;
     err.offline = true;
     if (!blocked && !offline) showOffline();
@@ -960,7 +966,9 @@ async function api(url, opts = {}) {
   let data = null;
   try { data = await res.json(); } catch (e) {}
   if (!res.ok || (data && data.ok === false)) {
-    const err = new Error((data && data.error) || "请求失败（" + res.status + "）");
+    const err = new Error(
+      data && data.error ? I18N.error(data.error) : T("请求失败（{status}）", { status: res.status })
+    );
     err.status = res.status;
     err.data = data || null;
     // 会话失效：暂停轮询并回到校验码页，避免反复 401 把界面顶回登录
@@ -1000,7 +1008,7 @@ function showOffline() {
   ready = false;
   hideGate();
   $("#offline").hidden = false;
-  $("#statusText").textContent = "未连接";
+  $("#statusText").textContent = T("未连接");
 }
 
 function hideOffline() {
@@ -1077,7 +1085,7 @@ async function submitGate() {
   const code = gateInput.value.trim();
   if (gateBusy) return;
   if (!/^\d{4}$/.test(code)) {
-    setGateError("请输入四位数字校验码");
+    setGateError(T("请输入四位数字校验码"));
     shakeGate();
     return;
   }
@@ -1093,10 +1101,10 @@ async function submitGate() {
     if (!(e.data && e.data.needCode)) {
       // 口令已失效（桌面端重新生成了二维码）：只能重新扫码
       storeToken("");
-      showBlocked("访问链接已失效，请在桌面端重新打开「手机访问」并扫码");
+      showBlocked(T("访问链接已失效，请在桌面端重新打开「手机访问」并扫码"));
       return;
     }
-    setGateError(e.message || "校验失败");
+    setGateError(e.message || T("校验失败"));
     gateInput.value = "";
     renderCodeCells();
     shakeGate();
@@ -1137,15 +1145,15 @@ function showBlocked(msg) {
   hideGate();
   hideOffline();
   $("#fileList").innerHTML = '<div class="empty-row">' +
-    esc(msg || "访问链接已失效，请在桌面端重新打开「手机访问」并扫码") + "</div>";
-  $("#statusText").textContent = "未连接";
-  $("#pathText").textContent = "未连接";
+    esc(msg || T("访问链接已失效，请在桌面端重新打开「手机访问」并扫码")) + "</div>";
+  $("#statusText").textContent = T("未连接");
+  $("#pathText").textContent = T("未连接");
   $("#backBtn").disabled = true;
   ["#newFolderBtn", "#uploadBtn", "#downloadBtn", "#moveBtn", "#renameBtn", "#deleteBtn"].forEach((sel) => {
     const el = $(sel);
     if (el) el.disabled = true;
   });
-  notify("访问已失效：请在桌面端「手机访问」里重新开启并扫码", { error: true, sticky: true });
+  notify(T("访问已失效：请在桌面端「手机访问」里重新开启并扫码"), { error: true, sticky: true });
 }
 
 const themeBtn = $("#themeBtn");
@@ -1157,7 +1165,7 @@ function isDarkTheme() {
 
 function applyTheme() {
   themeBtn.innerHTML = isDarkTheme() ? ICON.sun : ICON.moon;
-  const label = isDarkTheme() ? "切换到浅色" : "切换到深色";
+  const label = isDarkTheme() ? T("切换到浅色") : T("切换到深色");
   themeBtn.title = label;
   themeBtn.setAttribute("aria-label", label);
   themeMeta.content = isDarkTheme() ? "#1e1e20" : "#ffffff";
@@ -1205,7 +1213,7 @@ const searching = () => !!state.query.trim();
 
 function writable() {
   if (info.readonly) {
-    notify("当前房间为只读，无法修改文件", { error: true });
+    notify(T("当前房间为只读，无法修改文件"), { error: true });
     return false;
   }
   return true;
@@ -1217,15 +1225,17 @@ async function fetchDir(path) {
 
 async function loadInfo() {
   const data = await api("/api/info");
+  // 桌面端切换语言后，刷新当前页面以整页切换 Web UI 语言
+  if (data.lang && data.lang !== I18N.lang) { location.reload(); return; }
   Object.assign(info, data);
-  $("#roomName").textContent = "房间 " + (data.room || "");
+  $("#roomName").textContent = T("房间 {room}", { room: data.room || "" });
   const host = data.role !== "member";
-  $("#roleChip").textContent = host ? "主机" : "成员";
+  $("#roleChip").textContent = host ? T("主机") : T("成员");
   $("#roleChip").classList.toggle("member", !host);
   const addr = ((data.addresses && data.addresses[0]) || "")
     .replace(/^https?:\/\//, "").replace(/\/$/, "");
-  $("#roomSub").textContent = (host ? "主机端" : "成员端") + " · " + addr +
-    " · " + (data.devices > 1 ? data.devices + " 台设备在线" : "等待其他设备加入");
+  $("#roomSub").textContent = (host ? T("主机端") : T("成员端")) + " · " + addr +
+    " · " + (data.devices > 1 ? T("{n} 台设备在线", { n: data.devices }) : T("等待其他设备加入"));
   updateSyncChip();
   updateActions();
 }
@@ -1257,9 +1267,10 @@ async function relocate() {
       state.selected.clear();
       render(-1);
       notify(
-        "当前目录已不可用，已重新定位到" +
-        (fallback.length ? "「" + fallback[fallback.length - 1] + "」" : "根目录"),
-        { error: true, action: "知道了", onAction: hideNotice, duration: 6000 }
+        fallback.length
+          ? T("当前目录已不可用，已重新定位到「{name}」", { name: fallback[fallback.length - 1] })
+          : T("当前目录已不可用，已重新定位到根目录"),
+        { error: true, action: T("知道了"), onAction: hideNotice, duration: 6000 }
       );
       return;
     } catch (e) {
@@ -1328,11 +1339,11 @@ function rowHTML(item) {
   const icon = item.dir ? ICON.folder : ICON[kind];
   const cls = item.dir ? "ft-folder" : "ft-" + kind;
   const tail = item.dir
-    ? `<button class="enter" type="button" title="进入文件夹" aria-label="进入文件夹">${ICON.chevron}</button>`
+    ? `<button class="enter" type="button" title="${esc(T("进入文件夹"))}" aria-label="${esc(T("进入文件夹"))}">${ICON.chevron}</button>`
     : selected ? `<span class="check">${ICON.check}</span>` : "";
   return `<div class="row${selected ? " selected" : ""}" data-name="${esc(item.name)}">
     <div class="cell-name"><span class="ficon ${cls}">${icon}</span><span class="fname">${esc(item.name)}</span></div>
-    <div class="size">${item.dir ? (item.count || 0) + " 项" : fmtSize(item.size)}</div>
+    <div class="size">${item.dir ? I18N.items(item.count || 0) : fmtSize(item.size)}</div>
     <div class="time">${fmtTime(item.mtime)}</div>
     <div class="tail">${tail}</div>
   </div>`;
@@ -1362,15 +1373,15 @@ function searchListHTML(items) {
   }
   let html = "";
   for (const g of groups) {
-    const label = g.key ? "/ " + g.key.split("/").join(" / ") : "根目录";
-    html += `<div class="search-group">${esc(label)} · ${g.items.length} 项</div>`;
+    const label = g.key ? "/ " + g.key.split("/").join(" / ") : T("根目录");
+    html += `<div class="search-group">${esc(label)} · ${I18N.items(g.items.length)}</div>`;
     for (const it of g.items) {
       const kind = it.dir ? "folder" : kindOf(it.name);
       html += `<div class="row" data-path="${esc(it.path)}" data-dir="${it.dir ? 1 : 0}" data-name="${esc(it.name)}">
         <div class="cell-name"><span class="ficon ${it.dir ? "ft-folder" : "ft-" + kind}">${it.dir ? ICON.folder : ICON[kind]}</span><span class="fname">${esc(it.name)}</span></div>
         <div class="size">${it.dir ? "" : fmtSize(it.size)}</div>
         <div class="time">${fmtTime(it.mtime)}</div>
-        <div class="tail"><button class="enter" type="button" title="定位" aria-label="定位">${ICON.chevron}</button></div>
+        <div class="tail"><button class="enter" type="button" title="${esc(T("定位"))}" aria-label="${esc(T("定位"))}">${ICON.chevron}</button></div>
       </div>`;
     }
   }
@@ -1395,28 +1406,28 @@ function render(direction = 0) {
   const searchMode = state.searchOpen;
   const isSearch = searchMode && hasQuery;
   const items = isSearch ? sortSearchItems(state.search.items) : sortedItems(currentItems());
-  $("#pathText").textContent = state.path.length ? "/ " + state.path.join(" / ") : "根目录";
+  $("#pathText").textContent = state.path.length ? "/ " + state.path.join(" / ") : T("根目录");
   $("#backBtn").disabled = state.path.length === 0;
   const list = $("#fileList");
   if (searchMode && !hasQuery) {
     // 与桌面端一致：搜索模式下清空关键词显示等待搜索空态，而不是目录列表
-    list.innerHTML = `<div class="empty-row"><div class="empty-title">等待搜索</div>` +
-      `<div class="empty-sub">输入关键词搜索当前目录及子目录</div></div>`;
+    list.innerHTML = `<div class="empty-row"><div class="empty-title">${esc(T("等待搜索"))}</div>` +
+      `<div class="empty-sub">${esc(T("输入关键词搜索当前目录及子目录"))}</div></div>`;
   } else if (isSearch) {
     if (state.search.loading && !items.length) {
-      list.innerHTML = `<div class="empty-row">搜索中…</div>`;
+      list.innerHTML = `<div class="empty-row">${esc(T("搜索中…"))}</div>`;
     } else if (!items.length) {
-      list.innerHTML = `<div class="empty-row"><div class="empty-title">未找到匹配项</div>` +
-        `<div class="empty-sub">换个关键词试试</div></div>`;
+      list.innerHTML = `<div class="empty-row"><div class="empty-title">${esc(T("未找到匹配项"))}</div>` +
+        `<div class="empty-sub">${esc(T("换个关键词试试"))}</div></div>`;
     } else {
       list.innerHTML = searchListHTML(items) +
         (state.search.truncated
-          ? `<div class="empty-row">结果过多，仅显示前 ${items.length} 项</div>` : "");
+          ? `<div class="empty-row">${esc(T("结果过多，仅显示前 {n} 项", { n: items.length }))}</div>` : "");
     }
   } else {
     list.innerHTML = items.length
       ? items.map(rowHTML).join("")
-      : `<div class="empty-row">此文件夹为空</div>`;
+      : `<div class="empty-row">${esc(T("此文件夹为空"))}</div>`;
   }
   if (direction) {
     list.scrollTop = 0;
@@ -1426,8 +1437,8 @@ function render(direction = 0) {
     }
   }
   $("#statusText").textContent = searchMode
-    ? (hasQuery ? (state.search.loading ? "搜索中" : items.length + " 项结果") : "")
-    : state.selected.size ? `已选 ${state.selected.size} 项` : `${items.length} 项`;
+    ? (hasQuery ? (state.search.loading ? T("搜索中") : I18N.results(items.length)) : "")
+    : state.selected.size ? I18N.selected(state.selected.size) : I18N.items(items.length);
   document.querySelectorAll(".th[data-sort]").forEach((btn) => {
     const arrow = btn.querySelector(".arrow");
     arrow.textContent = state.sort.key === btn.dataset.sort ? (state.sort.asc ? "↑" : "↓") : "";
@@ -1457,7 +1468,7 @@ function selectedFiles() {
 function updateSyncChip() {
   const active = transfers.some((t) => !t.done);
   const waiting = (info.devices || 0) <= 1;
-  $("#syncText").textContent = active ? "同步中" : (waiting ? "等待中" : "已同步");
+  $("#syncText").textContent = active ? T("同步中") : (waiting ? T("等待中") : T("已同步"));
   $("#syncChip").classList.toggle("syncing", active);
   $("#syncChip").classList.toggle("waiting", !active && waiting);
   $("#syncIcon").innerHTML = active ? ICON.sync : (waiting ? ICON.wait : ICON.synced);
@@ -1469,7 +1480,7 @@ function updateTransferChip() {
   if (!transfers.length) { chip.hidden = true; return; }
   const active = transfers.filter((t) => !t.done).length;
   chip.hidden = false;
-  chip.textContent = active ? `传输中 ${active}` : "传输完成";
+  chip.textContent = active ? T("传输中 {n}", { n: active }) : T("传输完成");
 }
 
 function toast(text) {
@@ -1530,7 +1541,7 @@ function openModal(opts) {
   input.hidden = !opts.input;
   if (opts.input) input.value = opts.inputValue || "";
   const ok = $("#modalOk");
-  ok.textContent = opts.okText || "确定";
+  ok.textContent = opts.okText || T("确定");
   ok.className = "btn " + (opts.danger ? "danger" : "primary");
   modalOnOk = opts.onOk || null;
   $("#modalMask").hidden = false;
@@ -1578,7 +1589,7 @@ function uploadOne(file, dir) {
   return new Promise((resolve) => {
     const el = document.createElement("div");
     el.className = "transfer";
-    el.innerHTML = `<div class="transfer-top"><span class="transfer-name">${esc(file.name)}</span><span class="transfer-pct">0%</span><button class="transfer-cancel" type="button" title="取消上传" aria-label="取消上传">×</button></div><div class="bar"><i></i></div>`;
+    el.innerHTML = `<div class="transfer-top"><span class="transfer-name">${esc(file.name)}</span><span class="transfer-pct">0%</span><button class="transfer-cancel" type="button" title="${esc(T("取消上传"))}" aria-label="${esc(T("取消上传"))}">×</button></div><div class="bar"><i></i></div>`;
     $("#transferList").appendChild(el);
     const item = { file, pct: 0, done: false, el };
     transfers.push(item);
@@ -1636,29 +1647,33 @@ function uploadOne(file, dir) {
       if (xhr.status >= 200 && xhr.status < 300) {
         setPct(100);
         const saved = (data && data.name) || file.name;
-        finish(true, "完成");
-        if (saved !== file.name) toast(`「${file.name}」已保存为「${saved}」`);
+        finish(true, T("完成"));
+        if (saved !== file.name) {
+          toast(T("「{file}」已保存为「{saved}」", { file: file.name, saved }));
+        }
       } else {
-        const msg = (data && data.error) || ("上传失败（" + xhr.status + "）");
-        finish(false, "失败");
-        notify(`「${file.name}」${msg}`, { error: true });
+        const msg = data && data.error
+          ? I18N.error(data.error)
+          : T("上传失败（{status}）", { status: xhr.status });
+        finish(false, T("失败"));
+        notify(T("「{file}」{msg}", { file: file.name, msg }), { error: true });
         reloadCurrent().catch(() => {});
       }
     };
     xhr.onerror = () => {
-      finish(false, "中断");
-      notify(`「${file.name}」上传中断`, { error: true });
+      finish(false, T("中断"));
+      notify(T("「{file}」上传中断", { file: file.name }), { error: true });
     };
     // 中止/超时也必须收尾，否则 done 永久为 false 会拖住后续轮询
     xhr.onabort = () => {
       if (abortReason === "timeout") {
-        finish(false, "网络中断");
-        notify(`「${file.name}」上传中断：网络无响应`, { error: true });
+        finish(false, T("网络中断"));
+        notify(T("「{file}」上传中断：网络无响应", { file: file.name }), { error: true });
       } else {
-        finish(false, "已取消");
+        finish(false, T("已取消"));
       }
     };
-    xhr.ontimeout = () => finish(false, "超时");
+    xhr.ontimeout = () => finish(false, T("超时"));
     xhr.send(file);
     armIdle();
   });
@@ -1755,7 +1770,7 @@ $("#backBtn").addEventListener("click", goUp);
 $("#refreshBtn").addEventListener("click", async () => {
   try {
     await reloadCurrent();
-    toast("已刷新");
+    toast(T("已刷新"));
   } catch (e) {
     if (e.status === 404) await relocate();
     else notify(e.message, { error: true });
@@ -1830,18 +1845,18 @@ document.querySelectorAll(".th[data-sort]").forEach((btn) => {
 $("#newFolderBtn").addEventListener("click", () => {
   if (!writable()) return;
   openModal({
-    title: "新建文件夹",
+    title: T("新建文件夹"),
     input: true,
-    inputValue: "新建文件夹",
-    okText: "创建",
+    inputValue: T("新建文件夹"),
+    okText: T("创建"),
     onOk: () => {
       const name = $("#modalInput").value.trim();
       if (!name) return false;
-      if (/[\\/]/.test(name)) { notify("名称不能包含斜杠", { error: true }); return false; }
+      if (/[\\/]/.test(name)) { notify(T("名称不能包含斜杠"), { error: true }); return false; }
       api("/api/mkdir", { json: { dir: pathKey(), name } })
         .then(() => {
           closeModal();
-          toast("已新建文件夹");
+          toast(T("已新建文件夹"));
           return reloadCurrent();
         })
         .catch((e) => notify(e.message, { error: true }));
@@ -1861,16 +1876,16 @@ $("#downloadBtn").addEventListener("click", () => {
   const files = selectedFiles();
   if (!files.length) return;
   files.forEach((f, i) => setTimeout(() => downloadFile(f), i * 350));
-  toast(`已开始下载 ${files.length} 个文件`);
+  toast(I18N.downloadFiles(files.length));
 });
 
 let moveTarget = "";
 let moveItems = [];
 
 async function renderMoveSheet() {
-  $("#movePath").textContent = moveTarget ? "/ " + moveTarget.split("/").join(" / ") : "根目录";
+  $("#movePath").textContent = moveTarget ? "/ " + moveTarget.split("/").join(" / ") : T("根目录");
   $("#moveUp").disabled = !moveTarget;
-  $("#moveList").innerHTML = '<div class="move-empty">加载中…</div>';
+  $("#moveList").innerHTML = `<div class="move-empty">${esc(T("加载中…"))}</div>`;
   try {
     const data = await fetchDir(moveTarget ? moveTarget.split("/") : []);
     const folders = (data.entries || [])
@@ -1882,13 +1897,13 @@ async function renderMoveSheet() {
         <span class="fname">${esc(f.name)}</span>
         <span class="to-enter">${ICON.chevron}</span>
       </button>`).join("")
-      : `<div class="move-empty">此文件夹下没有子文件夹</div>`;
+      : `<div class="move-empty">${esc(T("此文件夹下没有子文件夹"))}</div>`;
   } catch (e) {
     $("#moveList").innerHTML = `<div class="move-empty">${esc(e.message)}</div>`;
   }
   $("#moveHint").textContent = moveTarget === pathKey()
-    ? "项目已在此文件夹"
-    : `将 ${moveItems.length} 项移动到此文件夹`;
+    ? T("项目已在此文件夹")
+    : I18N.moveHint(moveItems.length);
   $("#moveHere").disabled = moveTarget === pathKey();
 }
 
@@ -1905,14 +1920,14 @@ async function performMove() {
   const dest = moveTarget;
   if (!moveItems.length) return;
   if (dest === pathKey()) {
-    notify("这些项目已经在这个文件夹里", { error: true });
+    notify(T("这些项目已经在这个文件夹里"), { error: true });
     return;
   }
   for (const item of moveItems) {
     if (!item.dir) continue;
     const self = childPath(item.name);
     if (dest === self || dest.startsWith(self + "/")) {
-      notify(`不能把「${item.name}」移动到它自己内部`, { error: true });
+      notify(T("不能把「{name}」移动到它自己内部", { name: item.name }), { error: true });
       return;
     }
   }
@@ -1921,7 +1936,7 @@ async function performMove() {
     hideOverlay($("#moveMask"));
     state.selected.clear();
     await reloadCurrent();
-    toast(`已移动 ${moveItems.length} 项`);
+    toast(I18N.moved(moveItems.length));
   } catch (e) {
     notify(e.message, { error: true });
   }
@@ -1950,21 +1965,21 @@ $("#renameBtn").addEventListener("click", () => {
   const target = selectedItems()[0];
   if (!target) return;
   openModal({
-    title: "重命名",
+    title: T("重命名"),
     input: true,
     inputValue: target.name,
     selectBase: true,
-    okText: "保存",
+    okText: T("保存"),
     onOk: () => {
       const name = $("#modalInput").value.trim();
       if (!name) return false;
-      if (/[\\/]/.test(name)) { notify("名称不能包含斜杠", { error: true }); return false; }
+      if (/[\\/]/.test(name)) { notify(T("名称不能包含斜杠"), { error: true }); return false; }
       if (name === target.name) { closeModal(); return false; }
       api("/api/rename", { json: { path: childPath(target.name), newName: name } })
         .then(() => {
           closeModal();
           state.selected.clear();
-          toast("已重命名");
+          toast(T("已重命名"));
           return reloadCurrent();
         })
         .catch((e) => notify(e.message, { error: true }));
@@ -1978,16 +1993,16 @@ $("#deleteBtn").addEventListener("click", () => {
   const items = selectedItems();
   if (!items.length) return;
   openModal({
-    title: "删除",
-    text: `确定删除选中的 ${items.length} 项？文件夹会连同内容一起删除，并同步到其他设备。`,
-    okText: "删除",
+    title: T("删除"),
+    text: I18N.deleteConfirm(items.length),
+    okText: T("删除"),
     danger: true,
     onOk: () => {
       api("/api/delete", { json: { paths: items.map((i) => childPath(i.name)) } })
         .then(() => {
           closeModal();
           state.selected.clear();
-          toast(`已删除 ${items.length} 项`);
+          toast(I18N.deleted(items.length));
           return reloadCurrent();
         })
         .catch((e) => notify(e.message, { error: true }));
@@ -2049,15 +2064,15 @@ function chatTime() {
 
 function renderChatList() {
   if (!chatPeers.length) {
-    $("#chatList").innerHTML = '<div class="move-empty">暂无其他设备，房间内其他成员上线后会出现在这里</div>';
+    $("#chatList").innerHTML = `<div class="move-empty">${esc(T("暂无其他设备，房间内其他成员上线后会出现在这里"))}</div>`;
     return;
   }
   $("#chatList").innerHTML = chatPeers.map((c) => {
     return `<button class="chat-item" data-id="${esc(c.id)}">
       <span class="chat-avatar">${esc((c.name || "?").slice(0, 1))}</span>
       <span class="chat-main">
-        <span class="chat-line"><span class="chat-name">${esc(c.name)} · ${c.online ? "在线" : "离线"}</span><span class="chat-time">${esc(c.lastTs ? chatTimeOf(c.lastTs) : "")}</span></span>
-        <span class="chat-last">${esc(c.last || "暂无消息")}</span>
+        <span class="chat-line"><span class="chat-name">${esc(c.name)} · ${c.online ? T("在线") : T("离线")}</span><span class="chat-time">${esc(c.lastTs ? chatTimeOf(c.lastTs) : "")}</span></span>
+        <span class="chat-last">${esc(c.last || T("暂无消息"))}</span>
       </span>
       ${c.unread ? `<span class="chat-unread">${c.unread}</span>` : ""}
     </button>`;

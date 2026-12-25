@@ -54,9 +54,9 @@ LANSyncBox 是一款跨平台、专注局域网多人协作的文件实时同步
 
 ### 投递
 
-| 文本内容投递 | 文件内容投递 |
-| :---: | :---: |
-| ![文本内容投递](https://lansyncbox.com/assets/images/svg/deliver-text.svg) | ![文件内容投递](https://lansyncbox.com/assets/images/svg/deliver-file.svg) |
+<p align="center">
+  <img src="https://lansyncbox.com/assets/images/svg/deliver-zh.svg" width="100%" alt="跨设备复制粘贴投递">
+</p>
 
 
 ## 项目信息

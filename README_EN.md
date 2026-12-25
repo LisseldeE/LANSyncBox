@@ -54,9 +54,9 @@ It also introduces several capabilities: **Delivery** (cross-device copy & paste
 
 ### Delivery
 
-| Text Content Delivery | File Content Delivery |
-| :---: | :---: |
-| ![Text Content Delivery](https://lansyncbox.com/assets/images/svg/deliver-text.svg) | ![File Content Delivery](https://lansyncbox.com/assets/images/svg/deliver-file.svg) |
+<p align="center">
+  <img src="https://lansyncbox.com/assets/images/svg/deliver-en.svg" width="100%" alt="Copy & paste delivery across devices">
+</p>
 
 ## Project Information
 
